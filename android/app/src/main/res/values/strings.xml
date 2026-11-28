@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Noite na Mata</string>
+    <string name="loading_title">NOITE NA MATA</string>
+    <string name="loading_subtitle">BODYCAM SURVIVAL HORROR</string>
+    <string name="loading_hint">Conectando ao servidor…</string>
+    <string name="loading_slow">O servidor gratuito pode levar até 60 segundos para acordar.</string>
+    <string name="offline_title">SEM CONEXÃO</string>
+    <string name="offline_message">Não foi possível alcançar o servidor do jogo.\nVerifique sua internet e tente novamente.</string>
+    <string name="retry">TENTAR NOVAMENTE</string>
+    <string name="exit_title">Sair do jogo</string>
+    <string name="exit_message">Deseja realmente sair? O progresso da partida atual não é salvo.</string>
+    <string name="exit_confirm">Sair</string>
+    <string name="exit_cancel">Continuar jogando</string>
+</resources>

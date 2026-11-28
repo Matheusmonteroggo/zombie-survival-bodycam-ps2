@@ -158,6 +158,26 @@ zombie-survival/
 
 ---
 
+## 5.1 Clientes Desktop e Android (APK)
+
+### Desktop (Electron)
+
+A pasta `desktop/` contém o cliente Electron que abre o deploy do Render em tela cheia, com splash, menu próprio e tela de erro offline. Para buildar: `cd desktop && npm install && npm run dist` (no Windows, gera instalador NSIS e versão portable).
+
+### Android (APK)
+
+A pasta `android/` contém um shell **WebView** nativo que carrega o mesmo deploy do Render. O APK **não empacota o jogo**: ele abre o site no celular em paisagem e tela cheia, então qualquer update publicada no Render chega sem precisar rebuildar o APK.
+
+Para gerar (requer JDK 17+ e Android SDK `build-tools;35.0.0`; não precisa de Gradle nem Android Studio):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File android\build-apk.ps1
+```
+
+O APK assinado sai em `android/dist/NoiteNaMata-1.5.3.apk`. Instalação, requisitos e backup do keystore: [`android/README.md`](android/README.md).
+
+---
+
 ## 6. Como Personalizar (Itens, Inimigos, Ondas e Mapa)
 
 ### Adicionar um Novo Item ou Arma (`public/js/items.js` & `public/js/loot.js`)
