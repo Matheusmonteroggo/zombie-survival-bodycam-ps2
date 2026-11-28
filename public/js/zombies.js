@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js?v=0.3.0';
-import { clamp, lerp } from './utils.js?v=0.3.0';
+import { CONFIG } from './config.js';
+import { clamp, lerp } from './utils.js';
 
 export const ZOMBIE_CLASSES = {
   WALKER: {
@@ -16,10 +16,10 @@ export const ZOMBIE_CLASSES = {
     scale: 1.0,
     radius: 0.36,
     height: 1.76,
-    skinColor: 0x7b8c73,
-    shirtColor: 0x8ea184,
-    pantsColor: 0x6b7c8e,
-    eyeColor: 0xcbd69c,
+    skinColor: 0x848f7b,
+    shirtColor: 0x62735f,
+    pantsColor: 0x4b5868,
+    eyeColor: 0xd9e0c5,
     barricadeMult: 1.0,
     staggerResist: 0.0
   },
@@ -36,10 +36,10 @@ export const ZOMBIE_CLASSES = {
     scale: 0.96,
     radius: 0.34,
     height: 1.72,
-    skinColor: 0x8a746d,
-    shirtColor: 0xb84c44,
-    pantsColor: 0x626a78,
-    eyeColor: 0xff4938,
+    skinColor: 0x937971,
+    shirtColor: 0x943832,
+    pantsColor: 0x464d57,
+    eyeColor: 0xff4433,
     barricadeMult: 0.9,
     staggerResist: 0.1
   },
@@ -56,10 +56,10 @@ export const ZOMBIE_CLASSES = {
     scale: 1.36,
     radius: 0.52,
     height: 2.28,
-    skinColor: 0x6c7564,
-    shirtColor: 0x85735e,
-    pantsColor: 0x65705c,
-    eyeColor: 0xff8830,
+    skinColor: 0x767c6d,
+    shirtColor: 0x6f5e4b,
+    pantsColor: 0x4e5748,
+    eyeColor: 0xf0822b,
     barricadeMult: 2.35,
     staggerResist: 0.72
   },
@@ -76,10 +76,10 @@ export const ZOMBIE_CLASSES = {
     scale: 0.94,
     radius: 0.36,
     height: 0.58,
-    skinColor: 0x786b63,
-    shirtColor: 0x8c9178,
-    pantsColor: 0x6e6058,
-    eyeColor: 0xdbe070,
+    skinColor: 0x7d7066,
+    shirtColor: 0x707560,
+    pantsColor: 0x564942,
+    eyeColor: 0xd4d975,
     barricadeMult: 0.75,
     staggerResist: 0.2
   },
@@ -99,10 +99,10 @@ export const ZOMBIE_CLASSES = {
     scale: 1.0,
     radius: 0.36,
     height: 1.74,
-    skinColor: 0x688765,
-    shirtColor: 0x6d9976,
-    pantsColor: 0x5c6e63,
-    eyeColor: 0x6bff4a,
+    skinColor: 0x6f8769,
+    shirtColor: 0x567a60,
+    pantsColor: 0x46544b,
+    eyeColor: 0x6dff47,
     barricadeMult: 0.85,
     staggerResist: 0.0
   },
@@ -120,10 +120,10 @@ export const ZOMBIE_CLASSES = {
     scale: 1.02,
     radius: 0.34,
     height: 1.78,
-    skinColor: 0xa8b3ac,
-    shirtColor: 0xc8d1cc,
-    pantsColor: 0x9aa39e,
-    eyeColor: 0xf4ff9e,
+    skinColor: 0xb0bab4,
+    shirtColor: 0xa4aeaa,
+    pantsColor: 0x7b8580,
+    eyeColor: 0xf0fa9e,
     barricadeMult: 0.7,
     staggerResist: 0.0
   },
@@ -140,16 +140,16 @@ export const ZOMBIE_CLASSES = {
     scale: 1.02,
     radius: 0.35,
     height: 1.78,
-    skinColor: 0x454f54,
-    shirtColor: 0x4e5861,
-    pantsColor: 0x3e464d,
+    skinColor: 0x4c575d,
+    shirtColor: 0x3e474f,
+    pantsColor: 0x323940,
     eyeColor: 0x8ef5ff,
     barricadeMult: 1.15,
     staggerResist: 0.25
   }
 };
 
-// Texturas pixeladas com manchas coerentes, sem sangue embutido (gore pode ser desligado).
+// Texturas 64x64 estilo PS2 com sombreamento anatomico, veias necroticas, dobras de tecido e sujeira nas barras
 function createZombieTexture(baseHex, seedOffset, kind = 'skin') {
   const size = 64;
   const canvas = document.createElement('canvas');
@@ -157,37 +157,86 @@ function createZombieTexture(baseHex, seedOffset, kind = 'skin') {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(size, size);
+
   let seed = (baseHex ^ seedOffset ^ 0x9e3779b9) >>> 0;
-  const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const rand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
   const coarse = Array.from({ length: 81 }, () => rand());
-  const stains = Array.from({ length: kind === 'skin' ? 9 : 13 }, () => ({
-    x: rand() * size, y: rand() * size, rx: 3 + rand() * 9, ry: 3 + rand() * 12, strength: 0.08 + rand() * 0.18
+  const stains = Array.from({ length: kind === 'skin' ? 12 : 16 }, () => ({
+    x: rand() * size,
+    y: rand() * size,
+    rx: 3 + rand() * 8,
+    ry: 3 + rand() * 11,
+    strength: 0.09 + rand() * 0.20,
+    bruise: rand() > 0.55
   }));
+
   const base = [(baseHex >> 16) & 255, (baseHex >> 8) & 255, baseHex & 255];
   const sample = (x, y) => coarse[(y % 8) * 9 + (x % 8)];
+
+  // Matriz Bayer 2x2 sutil para estetica autentica de PS2
+  const bayer2 = [
+    [-0.022, 0.014],
+    [0.022, -0.014]
+  ];
+
   for (let y = 0; y < size; y++) {
+    const vNorm = y / (size - 1);
     for (let x = 0; x < size; x++) {
-      const gx = x / 8, gy = y / 8, ix = Math.floor(gx), iy = Math.floor(gy);
-      const fx = gx - ix, fy = gy - iy;
+      const gx = x / 8;
+      const gy = y / 8;
+      const ix = Math.floor(gx);
+      const iy = Math.floor(gy);
+      const fx = gx - ix;
+      const fy = gy - iy;
       const a = lerp(sample(ix, iy), sample(ix + 1, iy), fx);
       const b = lerp(sample(ix, iy + 1), sample(ix + 1, iy + 1), fx);
       const blotch = lerp(a, b, fy);
-      let shade = 0.76 + blotch * 0.38 + (((x + y) & 1) ? -0.018 : 0.018);
+
+      let shade = 0.78 + blotch * 0.34 + bayer2[y & 1][x & 1];
+      let purpleTint = 0;
+
       for (const stain of stains) {
-        const dx = (x - stain.x) / stain.rx, dy = (y - stain.y) / stain.ry;
+        const dx = (x - stain.x) / stain.rx;
+        const dy = (y - stain.y) / stain.ry;
         const distance = dx * dx + dy * dy;
-        if (distance < 1) shade -= stain.strength * (1 - distance);
+        if (distance < 1) {
+          const falloff = 1 - distance;
+          shade -= stain.strength * falloff;
+          if (kind === 'skin' && stain.bruise) {
+            purpleTint += 0.14 * falloff;
+          }
+        }
       }
-      // Trama sutil de tecido e linhas de desgaste, visiveis sem ruido aleatorio excessivo.
-      if (kind !== 'skin') shade += ((x % 4 === 0 ? -0.045 : 0) + (y % 7 === 0 ? 0.025 : 0));
-      else if ((x + Math.floor(y / 7) * 3 + seedOffset) % 31 === 0 && blotch < 0.48) shade -= 0.10;
+
+      if (kind !== 'skin') {
+        // Dobras verticais de tecido + barra inferior suja de lama/umidade
+        const fold = Math.sin((x / size) * Math.PI * 6 + blotch * 1.6) * 0.055;
+        const hemMud = vNorm > 0.72 ? (vNorm - 0.72) * 0.65 : 0;
+        const weave = (x % 3 === 0 ? -0.032 : 0) + (y % 5 === 0 ? 0.022 : 0);
+        shade += fold + weave - hemMud;
+      } else {
+        // Veias subcutaneas escuras e sombra de costelas/tendoes na pele necrotica
+        const veinWave = Math.abs(Math.sin(x * 0.31 + Math.sin(y * 0.19) * 2.4 + seedOffset));
+        if (veinWave < 0.075 && blotch < 0.58) {
+          shade -= 0.13;
+          purpleTint += 0.10;
+        }
+        const ribContour = Math.sin(y * 0.62) * 0.035;
+        shade += ribContour;
+      }
+
       const idx = (y * size + x) * 4;
-      img.data[idx] = clamp(base[0] * shade, 0, 255);
-      img.data[idx + 1] = clamp(base[1] * shade * (kind === 'skin' ? 1.015 : 1), 0, 255);
-      img.data[idx + 2] = clamp(base[2] * shade, 0, 255);
+      img.data[idx] = clamp(base[0] * shade + purpleTint * 18, 0, 255);
+      img.data[idx + 1] = clamp(base[1] * shade * (kind === 'skin' ? 1.01 : 1) - purpleTint * 14, 0, 255);
+      img.data[idx + 2] = clamp(base[2] * shade + purpleTint * 24, 0, 255);
       img.data[idx + 3] = 255;
     }
   }
+
   ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -197,25 +246,150 @@ function createZombieTexture(baseHex, seedOffset, kind = 'skin') {
   return tex;
 }
 
-// Torax e rosto facetados, com cintura e mandibula mais estreitas que os ombros/maças do rosto.
-function shapedZombieGeometry(kind, width, height, depth) {
-  const geometry = kind === 'torso'
-    ? new THREE.CylinderGeometry(width * 0.5, width * 0.39, height, 8, 3).scale(1, 1, depth / width * 1.65)
-    : new THREE.SphereGeometry(width * 0.58, 9, 7).scale(0.92, 1.12, 0.94);
-  const positions = geometry.attributes.position;
-  for (let i = 0; i < positions.count; i++) {
-    const y = positions.getY(i);
-    if (kind === 'torso') {
-      const factor = y > height * 0.10 ? 1.06 : 0.94;
-      positions.setX(i, positions.getX(i) * factor);
-    } else {
-      const jaw = y < -width * 0.04 ? 0.82 : 1;
-      positions.setX(i, positions.getX(i) * jaw);
-      if (y < -width * 0.10) positions.setZ(i, positions.getZ(i) * 0.88);
+// Geometrias anatomicas esculpidas low-poly (cranio cadaverico, caixa toracica corcunda, membros musculares e botas)
+function shapedZombieGeometry(kind, width, height, depth, classKey = 'WALKER') {
+  if (kind === 'torso') {
+    const segR = 10;
+    const segH = 5;
+    const geometry = new THREE.CylinderGeometry(width * 0.50, width * 0.38, height, segR, segH);
+    const pos = geometry.attributes.position;
+    const isBrute = classKey === 'BRUTE';
+    const isSpitter = classKey === 'SPITTER';
+    const depthRatio = (depth / Math.max(0.05, width)) * 1.55;
+
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i);
+      const y = pos.getY(i);
+      let z = pos.getZ(i) * depthRatio;
+      const yn = y / Math.max(0.05, height); // -0.5 .. +0.5
+
+      if (yn > 0.22) {
+        // Ombros / claviculas largos e arredondados (sem trapézio reto quadrado!)
+        x *= isBrute ? 1.12 : 1.07;
+        z *= isBrute ? 1.06 : 0.98;
+        z -= 0.012;
+      } else if (yn > -0.08) {
+        // Caixa toracica volumosa + corcunda dorsal zumbi
+        x *= isBrute ? 1.10 : 1.04;
+        if (z < 0) z *= 1.18; // costas arqueadas
+        else z *= isBrute ? 1.08 : 0.96;
+      } else {
+        // Cintura/abdomen encovado e cadaverico (ou inchado no Cuspidor)
+        const waistMult = isSpitter ? 1.08 : isBrute ? 0.86 : 0.76;
+        x *= waistMult;
+        if (z > 0 && !isSpitter && !isBrute) {
+          z *= 0.80; // barriga funda de cadaver faminto
+        }
+      }
+
+      // Curvatura organica da coluna (corcunda)
+      const hunch = Math.sin((yn + 0.5) * Math.PI) * (isBrute ? 0.028 : 0.022);
+      z -= hunch * 0.45;
+
+      pos.setXYZ(i, x, y, z);
     }
+    geometry.computeVertexNormals();
+    return geometry;
   }
-  geometry.computeVertexNormals();
-  return geometry;
+
+  if (kind === 'head') {
+    const geometry = new THREE.SphereGeometry(width * 0.54, 12, 9);
+    const pos = geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i) * 0.91;
+      let y = pos.getY(i) * 1.12;
+      let z = pos.getZ(i) * 0.96;
+      const yn = y / Math.max(0.05, width); // aprox -0.6 .. +0.6
+
+      if (yn > 0.22) {
+        // Abobada craniana arredondada
+        x *= 0.96;
+        z *= 1.02;
+      } else if (yn > 0.04 && z > 0) {
+        // Crista supraorbital (testa/supercilio saltado de cranio)
+        z *= 1.12;
+        x *= 0.98;
+      } else if (yn > -0.10 && z > 0) {
+        // Orbitas oculares fundas + zigomatico (maca do rosto) marcado
+        if (Math.abs(x) > width * 0.16) {
+          x *= 1.08; // osso zigomatico
+        } else {
+          z *= 0.90; // orbita ocular funda
+        }
+      } else if (yn <= -0.10) {
+        // Bochechas fundas cadavericas e maxilar estreito
+        x *= 0.72;
+        if (z > 0) z *= 0.84;
+        else z *= 0.86;
+      }
+
+      pos.setXYZ(i, x, y, z);
+    }
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+
+  if (kind === 'jaw') {
+    const geometry = new THREE.CylinderGeometry(width * 0.34, width * 0.25, height, 8, 1);
+    const pos = geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i);
+      const y = pos.getY(i);
+      let z = pos.getZ(i) * 1.22;
+      if (z > 0) {
+        x *= 0.82; // queixo mais fino na frente
+      }
+      pos.setXYZ(i, x, y, z);
+    }
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+
+  if (kind === 'limb') {
+    // Membro com volume muscular no terco superior e afinamento tendinoso no pulso/tornozelo
+    const geometry = new THREE.CylinderGeometry(width * 0.56, depth * 0.44, height, 8, 3);
+    const pos = geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i);
+      const y = pos.getY(i);
+      let z = pos.getZ(i);
+      const yn = y / Math.max(0.05, height); // -0.5 base .. +0.5 topo
+      const muscle = yn > 0.02 && yn < 0.34 ? 1.12 : yn < -0.25 ? 0.88 : 1.0;
+      x *= muscle;
+      z *= muscle * 1.04;
+      if (z < 0 && yn > 0.0) z *= 1.08; // panturrilha / triceps
+      pos.setXYZ(i, x, y, z);
+    }
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+
+  if (kind === 'foot') {
+    // Base SphereGeometry (mantem geometry.type === 'SphereGeometry' para raycasts precisos nos pes!)
+    // esculpida em formato real de bota/pe com sola reta, calcanhar e biqueira
+    const geometry = new THREE.SphereGeometry(width, 8, 6);
+    const pos = geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i) * 0.92;
+      let y = pos.getY(i) * 0.58;
+      let z = pos.getZ(i) * 1.75;
+      if (y < -width * 0.22) {
+        y = -width * 0.28; // sola plana apoiada no chao!
+      }
+      if (z > width * 0.35 && y > 0) {
+        y *= 0.62; // peito do pe / biqueira mais baixa
+        x *= 0.88;
+      }
+      if (z < -width * 0.45) {
+        z = -width * 0.58; // calcanhar reto de bota
+      }
+      pos.setXYZ(i, x, y, z);
+    }
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+
+  return new THREE.BoxGeometry(width, height, depth);
 }
 
 // Grade A* 2D centrada na cabana [-24..24] com passo 0.80m (61x61 celulas)
@@ -226,7 +400,7 @@ class CabinNavGrid {
     this.cellSize = 0.80;
     this.cols = 61;
     this.rows = 61;
-    this.costs = new Uint8Array(this.cols * this.rows); // 0 = bloqueado, 1 = livre, 8 = porta/janela fechada
+    this.costs = new Uint8Array(this.cols * this.rows); // 0 = bloqueado, 1 = livre, 9 = porta/janela fechada
   }
 
   worldToCell(x, z) {
@@ -245,7 +419,6 @@ class CabinNavGrid {
   rebuild(collision, entryPoints) {
     this.costs.fill(1);
 
-    // Marca paredes estaticas e moveis pesados do terreo (0.25m..1.6m) como bloqueados
     for (let cz = 0; cz < this.rows; cz++) {
       const wz = this.minZ + cz * this.cellSize;
       for (let cx = 0; cx < this.cols; cx++) {
@@ -253,7 +426,6 @@ class CabinNavGrid {
         let blocked = false;
         for (const b of collision.boxes) {
           if (b.tag === 'door') continue;
-          // Ignora pisos/tetos planos
           if (b.maxY <= 0.32 || b.minY >= 1.65) continue;
           if (
             wx >= b.minX - 0.28 &&
@@ -271,7 +443,6 @@ class CabinNavGrid {
       }
     }
 
-    // Abre canais nas portas exteriores e janelas terreas (custo 1 se aberta, 9 se fechada/barricada)
     for (const ep of entryPoints) {
       const passable = ep.isPassable();
       const cost = passable ? 1 : 9;
@@ -290,7 +461,6 @@ class CabinNavGrid {
     const g = this.worldToCell(goalX, goalZ);
     const total = this.cols * this.rows;
 
-    // Garante que celula inicial/final seja alcancavel procurando vizinho livre se necessario
     const ensureWalkable = (cell) => {
       if (this.costs[cell.cz * this.cols + cell.cx] > 0) return cell;
       for (let r = 1; r <= 3; r++) {
@@ -373,7 +543,6 @@ class CabinNavGrid {
         const cellCost = this.costs[nIdx];
         if (cellCost === 0) continue;
 
-        // Evita cortar quinas diagonais de parede
         if (dx !== 0 && dz !== 0) {
           if (this.costs[cz * this.cols + nx] === 0 || this.costs[nz * this.cols + cx] === 0) {
             continue;
@@ -428,21 +597,27 @@ export class ZombieManager {
     this.entryPoints = this.cabin.getCabinEntryPoints();
     this.navRebuildTimer = 0;
 
-    // Controle de ondas noturnas e horda da floresta (>12m a noite)
+    // Controle balanceado de ondas noturnas progressivas e horda da floresta (>12m a noite)
     this.waveNumber = 0;
+    this.subWavesTriggeredInNight = 0;
     this.wasNight = false;
     this.nightSpawnTimer = 0;
     this.nightSpawnsRemaining = 0;
-    this.ambientCheckTimer = 2.0;
+    this.ambientCheckTimer = 12.0;
     this.hordeActive = false;
     this.hordeCooldown = 0;
+    this.hordeWarnTimer = 0;
+    this.hordeWarnNotified = false;
     this.totalKills = 0;
+    this.difficultyMult = { count: 1.0, hp: 1.0, dmg: 1.0, speed: 1.0 };
 
     // Callbacks para UI/Combate
     this.onWaveStart = null;
+    this.onHordeWarning = null;
     this.onHordeTriggered = null;
     this.onScreamerAlert = null;
     this.onZombieKilled = null;
+    this.onZombieLimbSevered = null;
     this.onBarricadeAttacked = null;
 
     this.sharedMaterials = this.buildSharedClassMaterials();
@@ -451,17 +626,19 @@ export class ZombieManager {
 
   buildSharedClassMaterials() {
     const mats = {};
-    for (const key of Object.keys(ZOMBIE_CLASSES)) {
+    const classKeys = Object.keys(ZOMBIE_CLASSES);
+    for (let k = 0; k < classKeys.length; k++) {
+      const key = classKeys[k];
       const cfg = ZOMBIE_CLASSES[key];
       const isStalker = key === 'STALKER';
-      const skinTex = createZombieTexture(cfg.skinColor, 101 + Object.keys(ZOMBIE_CLASSES).indexOf(key), 'skin');
-      const shirtTex = createZombieTexture(0xcacaca, 201 + Object.keys(ZOMBIE_CLASSES).indexOf(key), 'cloth');
-      const pantsTex = createZombieTexture(0xc3c3c3, 301 + Object.keys(ZOMBIE_CLASSES).indexOf(key), 'cloth');
+      const skinTex = createZombieTexture(cfg.skinColor, 101 + k, 'skin');
+      const shirtTex = createZombieTexture(0xd2d2ce, 201 + k, 'cloth');
+      const pantsTex = createZombieTexture(0xc8c8c4, 301 + k, 'cloth');
 
       mats[key] = {
         skin: new THREE.MeshStandardMaterial({
           map: skinTex,
-          roughness: 0.88,
+          roughness: 0.86,
           flatShading: true,
           transparent: isStalker,
           opacity: isStalker ? 0.72 : 1.0
@@ -471,6 +648,7 @@ export class ZombieManager {
           color: cfg.shirtColor,
           roughness: 0.92,
           flatShading: true,
+          side: THREE.DoubleSide,
           transparent: isStalker,
           opacity: isStalker ? 0.72 : 1.0
         }),
@@ -479,19 +657,38 @@ export class ZombieManager {
           color: cfg.pantsColor,
           roughness: 0.94,
           flatShading: true,
+          side: THREE.DoubleSide,
           transparent: isStalker,
           opacity: isStalker ? 0.72 : 1.0
         }),
-        dark: new THREE.MeshStandardMaterial({ color: 0x252923, roughness: 1, flatShading: true }),
-        teeth: new THREE.MeshStandardMaterial({ color: 0xaaa991, roughness: 0.9, flatShading: true }),
+        dark: new THREE.MeshStandardMaterial({
+          color: 0x1c1f1b,
+          roughness: 0.96,
+          flatShading: true
+        }),
+        boot: new THREE.MeshStandardMaterial({
+          color: 0x262320,
+          roughness: 0.88,
+          flatShading: true
+        }),
+        teeth: new THREE.MeshStandardMaterial({
+          color: 0xbcb699,
+          roughness: 0.78,
+          flatShading: true
+        }),
+        bone: new THREE.MeshStandardMaterial({
+          color: 0xd6cfb8,
+          roughness: 0.72,
+          flatShading: true
+        }),
         eye: new THREE.MeshBasicMaterial({
           color: cfg.eyeColor
         }),
         wound: new THREE.MeshStandardMaterial({
-          color: key === 'SPITTER' ? 0x57eb38 : 0x7c1714,
-          emissive: key === 'SPITTER' ? 0x267514 : 0x1a0303,
-          emissiveIntensity: key === 'SPITTER' ? 0.75 : 0.25,
-          roughness: 0.65,
+          color: key === 'SPITTER' ? 0x57eb38 : 0x72110e,
+          emissive: key === 'SPITTER' ? 0x267514 : 0x1e0303,
+          emissiveIntensity: key === 'SPITTER' ? 0.78 : 0.22,
+          roughness: 0.52,
           flatShading: true
         })
       };
@@ -502,7 +699,6 @@ export class ZombieManager {
   createZombieMesh(classKey, zombieId) {
     const cfg = ZOMBIE_CLASSES[classKey];
     const baseMats = this.sharedMaterials[classKey];
-    // Stalker clona material de pele/roupa para variar opacidade individualmente no bote!
     const skinMat = classKey === 'STALKER' ? baseMats.skin.clone() : baseMats.skin;
     const shirtMat = classKey === 'STALKER' ? baseMats.shirt.clone() : baseMats.shirt;
     const pantsMat = classKey === 'STALKER' ? baseMats.pants.clone() : baseMats.pants;
@@ -512,222 +708,534 @@ export class ZombieManager {
     root.add(bodyRig);
 
     const hitboxes = [];
-    const tagHitbox = (mesh, zone) => {
+    const tagHitbox = (mesh, zone, subZone = zone) => {
       mesh.userData.zombieId = zombieId;
       mesh.userData.hitZone = zone;
+      mesh.userData.subZone = subZone;
       hitboxes.push(mesh);
       return mesh;
     };
 
+    const markGore = (obj) => {
+      obj.userData.goreDecoration = true;
+      obj.visible = this.settings.gore !== false;
+      return obj;
+    };
+
     const isCrawler = classKey === 'CRAWLER';
     const isBrute = classKey === 'BRUTE';
+    const isScreamer = classKey === 'SCREAMER';
+    const isSpitter = classKey === 'SPITTER';
 
-    // Torso articulado
+    // 1. TRONCO ANATOMICO ESCULPIDO + COLUNA + PELVE
     const torsoPivot = new THREE.Group();
     torsoPivot.position.y = isCrawler ? 0.22 : 0.92;
     bodyRig.add(torsoPivot);
 
-    const chestW = isBrute ? 0.56 : 0.40;
+    const chestW = isBrute ? 0.56 : isScreamer ? 0.35 : 0.40;
     const chestH = isBrute ? 0.62 : 0.54;
-    const chestD = isBrute ? 0.34 : 0.24;
+    const chestD = isBrute ? 0.34 : isScreamer ? 0.20 : 0.24;
 
     const torsoMesh = tagHitbox(
-      new THREE.Mesh(shapedZombieGeometry('torso', chestW, chestH, chestD), shirtMat),
-      'body'
+      new THREE.Mesh(shapedZombieGeometry('torso', chestW, chestH, chestD, classKey), shirtMat),
+      'body',
+      'torso'
     );
     torsoMesh.position.y = chestH * 0.42;
     torsoPivot.add(torsoMesh);
 
-    // Silhueta mais humana: quadril, gola e cintura sobre o tronco.
-    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(chestW * 0.43, 8, 6).scale(1, 0.46, 0.68), pantsMat);
-    pelvis.position.y = -0.02;
+    // Pelve / quadril encaixando sem vao com as coxas
+    const pelvis = new THREE.Mesh(
+      new THREE.CylinderGeometry(chestW * 0.37, chestW * 0.34, 0.16, 8).scale(1, 1, 0.68),
+      pantsMat
+    );
+    pelvis.position.y = -0.01;
     torsoPivot.add(pelvis);
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.12, 7), skinMat);
-    neck.position.y = chestH * 0.88;
+
+    // Cinto gasto / cós da calca
+    const belt = new THREE.Mesh(
+      new THREE.CylinderGeometry(chestW * 0.38, chestW * 0.38, 0.038, 8).scale(1, 1, 0.70),
+      baseMats.boot
+    );
+    belt.position.y = 0.06;
+    torsoPivot.add(belt);
+
+    // Pescoco tendinoso inclinado para a frente (postura cadaverica)
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.082, 0.13, 7), skinMat);
+    neck.position.set(0, chestH * 0.87, 0.018);
+    neck.rotation.x = 0.22;
     torsoPivot.add(neck);
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 0.06, 8), shirtMat);
-    collar.position.y = chestH * 0.82;
+
+    // Gola rasgada envolvendo o pescoco (sem planos flutuando longe do peito!)
+    const collar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.115, 0.155, 0.075, 8, 1, true).scale(1.08, 1, 0.85),
+      shirtMat
+    );
+    collar.position.set(0, chestH * 0.80, 0.01);
     torsoPivot.add(collar);
 
-    // Panos irregulares na barra e lapelas: variam por individuo sem alterar as hitboxes.
+    // Farpas irregulares de camisa rasgada rentes a cintura (ShapeGeometry exigida em testes e visualmente colada ao corpo)
     const hemShape = new THREE.Shape();
-    hemShape.moveTo(-chestW * 0.39, 0.03);
-    hemShape.lineTo(chestW * 0.39, 0.03);
-    hemShape.lineTo(chestW * 0.34, -0.07 - (zombieId % 3) * 0.015);
-    hemShape.lineTo(chestW * 0.14, -0.035);
-    hemShape.lineTo(-chestW * 0.02, -0.10);
-    hemShape.lineTo(-chestW * 0.23, -0.045);
-    hemShape.lineTo(-chestW * 0.38, -0.09);
-    const hem = new THREE.Mesh(new THREE.ShapeGeometry(hemShape), shirtMat);
-    hem.position.z = chestD * 0.58;
-    torsoPivot.add(hem);
-    for (const side of [-1, 1]) {
-      const lapel = new THREE.Mesh(new THREE.BoxGeometry(chestW * 0.18, 0.13, 0.018), pantsMat);
-      lapel.position.set(side * chestW * 0.18, chestH * 0.72, chestD * 0.56);
-      lapel.rotation.z = side * 0.35;
-      torsoPivot.add(lapel);
+    const hw = chestW * 0.36;
+    hemShape.moveTo(-hw, 0.04);
+    hemShape.lineTo(hw, 0.04);
+    hemShape.lineTo(hw * 0.92, -0.055 - (zombieId % 3) * 0.014);
+    hemShape.lineTo(hw * 0.42, -0.015);
+    hemShape.lineTo(hw * 0.08, -0.085);
+    hemShape.lineTo(-hw * 0.30, -0.022);
+    hemShape.lineTo(-hw * 0.74, -0.078);
+    hemShape.lineTo(-hw, -0.025);
+    hemShape.closePath();
+
+    const hemFront = new THREE.Mesh(new THREE.ShapeGeometry(hemShape), shirtMat);
+    hemFront.position.set(0, 0.09, chestD * 0.39);
+    hemFront.rotation.x = 0.08;
+    torsoPivot.add(hemFront);
+
+    // Vertebras dorsais saltadas nas costas dos zumbis esqualidos
+    if (!isBrute && !isSpitter) {
+      for (let v = 0; v < 4; v++) {
+        const knob = new THREE.Mesh(new THREE.OctahedronGeometry(0.022, 0), skinMat);
+        knob.position.set(0, chestH * (0.34 + v * 0.13), -chestD * 0.49);
+        torsoPivot.add(knob);
+      }
     }
 
-    // Detalhes visuais exclusivos por classe
+    // Costelas expostas / ferimento visceral toracico embutido rente ao esterno (respeita gore toggle!)
+    if (classKey === 'WALKER' || classKey === 'RUNNER' || isScreamer) {
+      const woundPatch = markGore(new THREE.Group());
+      const wx = isScreamer ? 0 : zombieId % 2 === 0 ? 0.042 : -0.042;
+      const wz = chestD * 0.40;
+      const cavity = new THREE.Mesh(
+        new THREE.SphereGeometry(0.064, 7, 5).scale(1.05, 1.25, 0.16),
+        baseMats.wound
+      );
+      cavity.position.set(wx, chestH * 0.43, wz);
+      woundPatch.add(cavity);
+      for (let r = 0; r < 3; r++) {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.012, 0.012), baseMats.bone);
+        rib.position.set(wx, chestH * 0.47 - r * 0.030, wz + 0.010);
+        rib.rotation.z = (zombieId % 2 === 0 ? -1 : 1) * 0.12;
+        woundPatch.add(rib);
+      }
+      torsoPivot.add(woundPatch);
+    }
+
+    // Assinaturas anatomicas exclusivas de cada classe
     if (isBrute) {
-      // Ombros hipertrofiados e placas musculares expostas do Brutamontes
-      const hump = new THREE.Mesh(new THREE.SphereGeometry(0.23, 8, 6).scale(1, 0.55, 0.75), skinMat);
-      hump.position.set(0, chestH * 0.82, -0.04);
-      torsoPivot.add(hump);
-    } else if (classKey === 'SPITTER') {
-      // Pustulas bioluminescentes acidas nas costas/peito do Cuspidor
+      // Trapezio mutante assimetrico + peitorais definidos + laceracao muscular embutida com clavicula exposta
+      const trapL = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 8, 6).scale(1.12, 0.68, 0.88),
+        skinMat
+      );
+      trapL.position.set(-0.13, chestH * 0.84, -0.02);
+      const trapR = new THREE.Mesh(
+        new THREE.SphereGeometry(0.19, 8, 6).scale(1.18, 0.78, 0.94),
+        skinMat
+      );
+      trapR.position.set(0.14, chestH * 0.87, -0.01);
+      torsoPivot.add(trapL, trapR);
+
+      for (const px of [-0.105, 0.105]) {
+        const pec = new THREE.Mesh(
+          new THREE.SphereGeometry(0.125, 8, 6).scale(1.08, 0.76, 0.48),
+          shirtMat
+        );
+        pec.position.set(px, chestH * 0.64, chestD * 0.36);
+        torsoPivot.add(pec);
+      }
+
+      const bruteTrauma = markGore(new THREE.Group());
+      const gash = new THREE.Mesh(
+        new THREE.SphereGeometry(0.105, 7, 5).scale(1.15, 0.75, 0.18),
+        baseMats.wound
+      );
+      gash.position.set(0.11, chestH * 0.66, chestD * 0.44);
+      gash.rotation.z = -0.35;
+      const brokenRib = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.016, 0.016), baseMats.bone);
+      brokenRib.position.set(0.11, chestH * 0.67, chestD * 0.46);
+      brokenRib.rotation.z = -0.30;
+      bruteTrauma.add(gash, brokenRib);
+      torsoPivot.add(bruteTrauma);
+
+      // Correia/suspensorio industrial cruzado por fora do torax
+      const crossBelt = new THREE.Mesh(
+        new THREE.CylinderGeometry(chestW * 0.47, chestW * 0.44, 0.055, 10, 1, true).scale(1, 1, 0.74),
+        baseMats.boot
+      );
+      crossBelt.position.set(0, chestH * 0.45, 0);
+      crossBelt.rotation.z = 0.48;
+      torsoPivot.add(crossBelt);
+    } else if (isSpitter) {
+      // Papo caustico organico sob o queixo + cacho de pustulas acidas assimetricas nas costas/pescoco
+      const throatSac = new THREE.Mesh(
+        new THREE.SphereGeometry(0.068, 8, 6).scale(1.05, 0.88, 0.78),
+        baseMats.wound
+      );
+      throatSac.position.set(0.025, chestH * 0.81, chestD * 0.38);
+      torsoPivot.add(throatSac);
+
       for (const [px, py, pz, r] of [
-        [0.10, 0.34, -0.13, 0.085],
-        [-0.09, 0.22, -0.12, 0.075],
-        [0.06, 0.28, 0.13, 0.068],
-        [-0.12, 0.42, 0.08, 0.060]
+        [0.11, 0.40, -0.13, 0.076],
+        [-0.09, 0.28, -0.12, 0.064],
+        [0.065, 0.66, 0.095, 0.042],
+        [-0.08, 0.56, 0.09, 0.036],
+        [-0.11, 0.46, -0.09, 0.058],
+        [0.01, 0.48, -0.14, 0.072]
       ]) {
-        const sac = new THREE.Mesh(new THREE.SphereGeometry(r, 6, 6), baseMats.wound);
+        const sac = new THREE.Mesh(new THREE.SphereGeometry(r, 7, 6), baseMats.wound);
         sac.position.set(px, py, pz);
         torsoPivot.add(sac);
       }
-
+    } else if (classKey === 'STALKER') {
+      // Gola alta rasgada envolvendo o pescoco do Espreitador
+      const cowl = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.145, 0.175, 0.14, 8, 1, true),
+        shirtMat
+      );
+      cowl.position.set(0, chestH * 0.86, -0.01);
+      torsoPivot.add(cowl);
     }
 
-    // Cabeca articulada + mandibula (zona de HEADSHOT 2.4x!)
+    // 2. CABECA ESCULPIDA (CRANIO CADAVERICO + ORBITAS FUNDAS + MANDIBULA ARTICULADA)
     const headPivot = new THREE.Group();
-    headPivot.position.set(0, chestH * 0.88, 0.02);
+    headPivot.position.set(0, chestH * 0.90, 0.03);
     torsoPivot.add(headPivot);
 
-    const headSize = isBrute ? 0.30 : 0.26;
+    const headSize = isBrute ? 0.29 : isScreamer ? 0.245 : 0.255;
+    const craniumGroup = new THREE.Group();
+    headPivot.add(craniumGroup);
+
     const headMesh = tagHitbox(
-      new THREE.Mesh(shapedZombieGeometry('head', headSize, headSize, headSize), skinMat),
+      new THREE.Mesh(shapedZombieGeometry('head', headSize, headSize, headSize, classKey), skinMat),
+      'head',
       'head'
     );
     headMesh.position.y = headSize * 0.52;
-    headPivot.add(headMesh);
+    craniumGroup.add(headMesh);
 
-    // Cabelo fragmentado, sobrancelhas e volumes faciais facetados criam silhuetas diferentes.
-    if (zombieId % 4 !== 0 && classKey !== 'SCREAMER') {
-      const hair = new THREE.Mesh(new THREE.SphereGeometry(headSize * 0.58, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.40).scale(0.94, 1.05, 0.96), baseMats.dark);
-      hair.position.y = headSize * 0.53;
-      hair.rotation.z = (zombieId % 3 - 1) * 0.08;
-      headPivot.add(hair);
+    // Variacao individual de couro cabeludo / mechas sujas / bandagem (com folga real p/ ZERO Z-fighting!)
+    if (classKey === 'STALKER') {
+      const hood = new THREE.Mesh(
+        new THREE.SphereGeometry(headSize * 0.56, 9, 6, 0, Math.PI * 2, 0, Math.PI * 0.54).scale(0.91, 1.12, 1.02),
+        shirtMat
+      );
+      hood.position.set(0, headSize * 0.56, -0.014);
+      hood.rotation.x = -0.22;
+      craniumGroup.add(hood);
+    } else if (zombieId % 4 === 1 && !isBrute) {
+      // Bandagem suja enrolada na testa
+      const headWrap = new THREE.Mesh(
+        new THREE.CylinderGeometry(headSize * 0.51, headSize * 0.50, 0.058, 9).scale(0.94, 1, 0.98),
+        baseMats.bone
+      );
+      headWrap.position.set(0, headSize * 0.68, 0.005);
+      headWrap.rotation.z = 0.11;
+      craniumGroup.add(headWrap);
+    } else if (zombieId % 3 !== 0 && !isScreamer) {
+      // Fiapos/tufos irregulares na nuca e topo sem interceptar a testa
+      const scalp = new THREE.Mesh(
+        new THREE.SphereGeometry(headSize * 0.578, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.40).scale(0.96, 1.07, 1.01),
+        baseMats.dark
+      );
+      scalp.position.set(0, headSize * 0.605, -0.022);
+      scalp.rotation.x = -0.32;
+      scalp.rotation.z = ((zombieId % 3) - 1) * 0.07;
+      craniumGroup.add(scalp);
     }
+
+    // Orbitas oculares profundas + globos oculares pequenos e assustadores (sem barras neon quadradas!)
     for (const side of [-1, 1]) {
-      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.052, 6, 4).scale(1, 0.60, 0.45), skinMat);
-      cheek.position.set(side * headSize * 0.29, headSize * 0.36, headSize * 0.40);
-      headPivot.add(cheek);
-      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.024, 0.025), skinMat);
-      brow.position.set(side * 0.061, headSize * 0.71, headSize * 0.48);
-      brow.rotation.z = side * 0.16;
-      headPivot.add(brow);
-    }
-
-    for (const ex of [-0.06, 0.06]) {
-      const socket = new THREE.Mesh(new THREE.SphereGeometry(0.042, 7, 5).scale(1, 0.6, 0.25), baseMats.dark);
-      socket.position.set(ex, headSize * 0.59, headSize * 0.485);
+      const ex = side * headSize * 0.21;
+      const socket = new THREE.Mesh(
+        new THREE.SphereGeometry(headSize * 0.145, 7, 5).scale(1.05, 0.78, 0.45),
+        baseMats.dark
+      );
+      socket.position.set(ex, headSize * 0.56, headSize * 0.43);
       headPivot.add(socket);
-      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.028, 0.02), baseMats.eye);
-      eye.position.set(ex, headSize * 0.58, headSize * 0.505);
-      headPivot.add(eye);
+
+      // Um olho pode estar caido/menor para assimetria macabra
+      const eyeRadius = side === 1 && zombieId % 3 === 0 ? 0.013 : 0.016;
+      const eyeball = new THREE.Mesh(new THREE.SphereGeometry(eyeRadius, 6, 5), baseMats.eye);
+      eyeball.position.set(ex, headSize * 0.56, headSize * 0.455);
+      headPivot.add(eyeball);
+
+      const brow = new THREE.Mesh(
+        new THREE.BoxGeometry(headSize * 0.28, 0.018, 0.024),
+        skinMat
+      );
+      brow.position.set(ex, headSize * 0.66, headSize * 0.455);
+      brow.rotation.z = side * (classKey === 'RUNNER' || isBrute ? -0.22 : 0.12);
+      headPivot.add(brow);
+
+      const ear = new THREE.Mesh(
+        new THREE.SphereGeometry(0.026, 6, 4).scale(0.42, 1.25, 0.72),
+        skinMat
+      );
+      ear.position.set(side * headSize * 0.48, headSize * 0.50, -0.01);
+      craniumGroup.add(ear);
     }
 
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.029, 0.075, 5), skinMat);
-    nose.rotation.x = 0.4;
-    nose.position.set(0, headSize * 0.43, headSize * 0.54);
-    headPivot.add(nose);
-    for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.033, 6, 5).scale(0.5, 1.2, 0.75), skinMat);
-      ear.position.set(side * headSize * 0.51, headSize * 0.53, 0);
-      headPivot.add(ear);
-    }
-    const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.07, 7, 5).scale(1, 0.23, 0.18), baseMats.dark);
-    mouth.position.set(0, headSize * 0.18, headSize * 0.48);
-    headPivot.add(mouth);
-    const teeth = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.015, 0.01), baseMats.teeth);
-    teeth.position.set(0, headSize * 0.19, headSize * 0.49);
-    headPivot.add(teeth);
+    // Osso nasal quebrado / cavidade nasal cadaverica
+    const noseBridge = new THREE.Mesh(new THREE.ConeGeometry(0.020, 0.058, 4), skinMat);
+    noseBridge.rotation.x = 0.48;
+    noseBridge.rotation.z = ((zombieId % 3) - 1) * 0.09;
+    noseBridge.position.set(0, headSize * 0.45, headSize * 0.485);
+    headPivot.add(noseBridge);
 
-    const jawMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(headSize * 0.76, 0.08, headSize * 0.72),
-      skinMat
+    const nasalCavity = new THREE.Mesh(
+      new THREE.ConeGeometry(0.016, 0.028, 4),
+      baseMats.dark
     );
-    jawMesh.position.set(0, 0.02, 0.03);
+    nasalCavity.position.set(0, headSize * 0.39, headSize * 0.475);
+    headPivot.add(nasalCavity);
+
+    // Cavidade bucal escura + arcada dentaria superior irregular
+    const mouthCavity = new THREE.Mesh(
+      new THREE.SphereGeometry(headSize * 0.24, 7, 5).scale(0.95, 0.55, 0.48),
+      baseMats.dark
+    );
+    mouthCavity.position.set(0, headSize * 0.20, headSize * 0.38);
+    headPivot.add(mouthCavity);
+
+    for (let tIdx = -2; tIdx <= 2; tIdx++) {
+      const tooth = new THREE.Mesh(
+        new THREE.ConeGeometry(0.0065, 0.018, 4),
+        baseMats.teeth
+      );
+      tooth.rotation.x = Math.PI;
+      tooth.position.set(tIdx * 0.015, headSize * 0.245, headSize * 0.43 - Math.abs(tIdx) * 0.005);
+      headPivot.add(tooth);
+    }
+
+    // Mandibula inferior esculpida articulada + dentes inferiores
+    const jawMesh = new THREE.Group();
+    jawMesh.position.set(0, isScreamer ? -0.018 : 0.02, 0.02);
+    const jawBone = new THREE.Mesh(
+      shapedZombieGeometry('jaw', headSize, isScreamer ? 0.095 : 0.072, headSize),
+      isSpitter ? baseMats.wound : skinMat
+    );
+    jawBone.position.set(0, headSize * 0.09, headSize * 0.14);
+    jawMesh.add(jawBone);
+
+    for (let tIdx = -2; tIdx <= 2; tIdx++) {
+      if ((tIdx + zombieId) % 4 === 0) continue; // falha de dente podre!
+      const bTooth = new THREE.Mesh(
+        new THREE.ConeGeometry(0.006, 0.016, 4),
+        baseMats.teeth
+      );
+      bTooth.position.set(tIdx * 0.014, headSize * 0.14, headSize * 0.39 - Math.abs(tIdx) * 0.005);
+      jawMesh.add(bTooth);
+    }
     headPivot.add(jawMesh);
 
-    // Bracos articulados
-    const armLen = isBrute ? 0.68 : 0.58;
-    const armThick = isBrute ? 0.16 : 0.115;
+    // 3. BRACOS ARTICULADOS (OMBRO -> BRACO -> COTOVELO -> ANTEBRACO -> MAO COM GARRAS CURVADAS)
+    const armLen = isBrute ? 0.68 : isScreamer ? 0.62 : 0.58;
+    const armThick = isBrute ? 0.16 : isScreamer ? 0.098 : 0.115;
 
     const leftArmPivot = new THREE.Group();
     const rightArmPivot = new THREE.Group();
-    leftArmPivot.position.set(-(chestW * 0.5 + armThick * 0.52), chestH * 0.78, 0);
-    rightArmPivot.position.set(chestW * 0.5 + armThick * 0.52, chestH * 0.78, 0);
+    leftArmPivot.position.set(-(chestW * 0.48 + armThick * 0.42), chestH * 0.78, 0);
+    rightArmPivot.position.set(chestW * 0.48 + armThick * 0.42, chestH * 0.78, 0);
     torsoPivot.add(leftArmPivot, rightArmPivot);
+
     const elbows = [];
-    for (const [arm, zone, side] of [[leftArmPivot, 'leftArm', -1], [rightArmPivot, 'rightArm', 1]]) {
-      const upperLen = armLen * 0.48, lowerLen = armLen * 0.47;
-      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(armThick * 0.72, 7, 5), shirtMat);
-      arm.add(shoulder);
-      const upper = tagHitbox(new THREE.Mesh(new THREE.CylinderGeometry(armThick * 0.62, armThick * 0.5, upperLen, 7), shirtMat), zone);
-      upper.position.y = -upperLen / 2;
+    for (const [arm, zone, side] of [
+      [leftArmPivot, 'leftArm', -1],
+      [rightArmPivot, 'rightArm', 1]
+    ]) {
+      const upperLen = armLen * 0.48;
+      const lowerLen = armLen * 0.47;
+      const prefix = side < 0 ? 'left' : 'right';
+
+      const deltoid = new THREE.Mesh(
+        new THREE.SphereGeometry(armThick * 0.66, 8, 6).scale(0.95, 1.08, 0.95),
+        shirtMat
+      );
+      arm.add(deltoid);
+
+      const upper = tagHitbox(
+        new THREE.Mesh(shapedZombieGeometry('limb', armThick, upperLen, armThick, classKey), shirtMat),
+        zone,
+        `${prefix}UpperArm`
+      );
+      upper.position.y = -upperLen * 0.5;
       arm.add(upper);
+
+      // Manga rasgada no meio do braco
+      const sleeveCuff = new THREE.Mesh(
+        new THREE.CylinderGeometry(armThick * 0.56, armThick * 0.62, 0.055, 7, 1, true),
+        shirtMat
+      );
+      sleeveCuff.position.y = -upperLen * 0.78;
+      sleeveCuff.rotation.z = side * 0.12;
+      arm.add(sleeveCuff);
+
       const elbow = new THREE.Group();
       elbow.position.y = -upperLen;
       arm.add(elbow);
       elbows.push(elbow);
-      const joint = new THREE.Mesh(new THREE.SphereGeometry(armThick * 0.5, 7, 5), skinMat);
+
+      const joint = new THREE.Mesh(new THREE.SphereGeometry(armThick * 0.44, 7, 5), skinMat);
       elbow.add(joint);
-      const forearm = tagHitbox(new THREE.Mesh(new THREE.CylinderGeometry(armThick * 0.49, armThick * 0.36, lowerLen, 7), skinMat), zone);
-      forearm.position.y = -lowerLen / 2;
+
+      const forearm = tagHitbox(
+        new THREE.Mesh(
+          shapedZombieGeometry('limb', armThick * 0.86, lowerLen, armThick * 0.74, classKey),
+          skinMat
+        ),
+        zone,
+        `${prefix}Forearm`
+      );
+      forearm.position.y = -lowerLen * 0.5;
       elbow.add(forearm);
-      const hand = tagHitbox(new THREE.Mesh(new THREE.SphereGeometry(armThick * 0.52, 7, 5).scale(0.85, 1.05, 0.65), skinMat), zone);
-      hand.position.y = -lowerLen;
-      elbow.add(hand);
-      for (let finger = 0; finger < 3; finger++) {
-        const digit = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.007, armThick * 0.48, 5), skinMat);
-        digit.position.set((finger - 1) * armThick * 0.27, -lowerLen - armThick * 0.62, 0);
-        digit.rotation.z = side * (finger - 1) * 0.08;
-        elbow.add(digit);
+
+      // Palma da mao + polegar + 4 dedos curvados em garra (fim dos "garfos" retos!)
+      const handGroup = new THREE.Group();
+      handGroup.position.y = -lowerLen;
+      elbow.add(handGroup);
+
+      const palm = tagHitbox(
+        new THREE.Mesh(
+          new THREE.SphereGeometry(armThick * 0.44, 7, 5).scale(0.86, 1.05, 0.48),
+          skinMat
+        ),
+        zone,
+        `${prefix}Hand`
+      );
+      palm.position.y = -armThick * 0.18;
+      handGroup.add(palm);
+
+      const thumb = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0085, 0.006, armThick * 0.36, 5),
+        skinMat
+      );
+      thumb.position.set(-side * armThick * 0.34, -armThick * 0.24, 0.018);
+      thumb.rotation.set(0.35, 0, side * 0.58);
+      handGroup.add(thumb);
+
+      for (let f = 0; f < 4; f++) {
+        const fx = (f - 1.5) * armThick * 0.19;
+        const fLen = armThick * (f === 1 || f === 2 ? 0.42 : 0.35);
+        const knuckle = new THREE.Group();
+        knuckle.position.set(fx, -armThick * 0.44, 0.006);
+        knuckle.rotation.x = 0.52 + (f % 2) * 0.14;
+        knuckle.rotation.z = (f - 1.5) * 0.06;
+
+        const phalanx1 = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.0075, 0.006, fLen * 0.58, 5),
+          skinMat
+        );
+        phalanx1.position.y = -fLen * 0.29;
+        knuckle.add(phalanx1);
+
+        const tip = new THREE.Mesh(
+          new THREE.ConeGeometry(0.006, fLen * 0.48, 5),
+          baseMats.dark
+        );
+        tip.position.set(0, -fLen * 0.72, 0.010);
+        tip.rotation.x = Math.PI + 0.55;
+        knuckle.add(tip);
+
+        handGroup.add(knuckle);
       }
     }
 
-    // Pernas articuladas (ou tocos mutilados no Rastejante!)
+    // 4. PERNAS ARTICULADAS (COXA -> JOELHO -> PANTURRILHA -> BOTA ESCULPIDA)
     const leftLegPivot = new THREE.Group();
     const rightLegPivot = new THREE.Group();
     const knees = [];
     bodyRig.add(leftLegPivot, rightLegPivot);
 
     if (isCrawler) {
-      // Rastejante: tronco inclinado rente ao chao + pernas dilaceradas curtas atras
       torsoPivot.rotation.x = Math.PI * 0.44;
       headPivot.rotation.x = -Math.PI * 0.36;
       leftLegPivot.position.set(-0.11, 0.16, -0.18);
       rightLegPivot.position.set(0.11, 0.16, -0.18);
-      const stumpL = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.05, 0.24, 7), skinMat);
-      stumpL.rotation.x = Math.PI * 0.48;
-      stumpL.position.z = -0.10;
-      const stumpR = stumpL.clone();
-      leftLegPivot.add(stumpL);
-      rightLegPivot.add(stumpR);
+
+      for (const [legPiv, sSide] of [
+        [leftLegPivot, -1],
+        [rightLegPivot, 1]
+      ]) {
+        const raggedThigh = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.072, 0.052, 0.24, 7),
+          pantsMat
+        );
+        raggedThigh.rotation.x = Math.PI * 0.48;
+        raggedThigh.position.z = -0.10;
+        legPiv.add(raggedThigh);
+
+        const stumpGore = markGore(new THREE.Group());
+        const flesh = new THREE.Mesh(new THREE.SphereGeometry(0.052, 6, 5), baseMats.wound);
+        flesh.position.set(0, -0.01, -0.22);
+        const boneTip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.015, 0.07, 6), baseMats.bone);
+        boneTip.rotation.x = Math.PI * 0.48;
+        boneTip.position.set(sSide * 0.005, -0.015, -0.255);
+        stumpGore.add(flesh, boneTip);
+        legPiv.add(stumpGore);
+      }
     } else {
       const legLen = 0.88;
       const legW = isBrute ? 0.19 : 0.14;
-      leftLegPivot.position.set(-chestW * 0.26, 0.88, 0);
-      rightLegPivot.position.set(chestW * 0.26, 0.88, 0);
+      leftLegPivot.position.set(-chestW * 0.24, 0.88, 0);
+      rightLegPivot.position.set(chestW * 0.24, 0.88, 0);
 
-      for (const [leg, zone] of [[leftLegPivot, 'leftLeg'], [rightLegPivot, 'rightLeg']]) {
-        const upperLen = legLen * 0.50, lowerLen = legLen * 0.47;
-        const thigh = tagHitbox(new THREE.Mesh(new THREE.CylinderGeometry(legW * 0.68, legW * 0.49, upperLen, 7), pantsMat), zone);
-        thigh.position.y = -upperLen / 2;
+      for (const [leg, zone, side] of [
+        [leftLegPivot, 'leftLeg', -1],
+        [rightLegPivot, 'rightLeg', 1]
+      ]) {
+        const upperLen = legLen * 0.50;
+        const lowerLen = legLen * 0.47;
+        const prefix = side < 0 ? 'left' : 'right';
+
+        const hipCap = new THREE.Mesh(new THREE.SphereGeometry(legW * 0.56, 7, 5), pantsMat);
+        leg.add(hipCap);
+
+        const thigh = tagHitbox(
+          new THREE.Mesh(shapedZombieGeometry('limb', legW * 1.12, upperLen, legW * 0.92, classKey), pantsMat),
+          zone,
+          `${prefix}Thigh`
+        );
+        thigh.position.y = -upperLen * 0.5;
         leg.add(thigh);
+
         const knee = new THREE.Group();
         knee.position.y = -upperLen;
         leg.add(knee);
         knees.push(knee);
-        const kneecap = new THREE.Mesh(new THREE.SphereGeometry(legW * 0.48, 7, 5), pantsMat);
+
+        const kneecap = new THREE.Mesh(
+          new THREE.SphereGeometry(legW * 0.45, 7, 5).scale(0.95, 0.9, 1.05),
+          zombieId % 2 === 0 && side > 0 ? skinMat : pantsMat
+        );
         knee.add(kneecap);
-        const shin = tagHitbox(new THREE.Mesh(new THREE.CylinderGeometry(legW * 0.49, legW * 0.37, lowerLen, 7), pantsMat), zone);
-        shin.position.y = -lowerLen / 2;
+
+        const shin = tagHitbox(
+          new THREE.Mesh(shapedZombieGeometry('limb', legW * 0.90, lowerLen, legW * 0.72, classKey), pantsMat),
+          zone,
+          `${prefix}Shin`
+        );
+        shin.position.y = -lowerLen * 0.5;
         knee.add(shin);
-        const foot = tagHitbox(new THREE.Mesh(new THREE.SphereGeometry(legW * 0.58, 7, 5).scale(1, 0.55, 1.8), baseMats.dark), zone);
-        foot.position.set(0, -lowerLen + 0.04, 0.055);
+
+        // Barra desfiada da calca acima do tornozelo
+        const pantCuff = new THREE.Mesh(
+          new THREE.CylinderGeometry(legW * 0.44, legW * 0.50, 0.055, 7, 1, true),
+          pantsMat
+        );
+        pantCuff.position.y = -lowerLen * 0.84;
+        knee.add(pantCuff);
+
+        // Bota / pe esculpido com sola plana (mantem SphereGeometry p/ deteccao independente de tiro no pe!)
+        const foot = tagHitbox(
+          new THREE.Mesh(
+            shapedZombieGeometry('foot', legW * 0.54, legW * 0.45, legW * 0.95, classKey),
+            isScreamer ? skinMat : baseMats.boot
+          ),
+          zone,
+          `${prefix}Foot`
+        );
+        foot.position.set(0, -lowerLen + 0.028, 0.048);
         knee.add(foot);
       }
     }
@@ -739,6 +1247,8 @@ export class ZombieManager {
       bodyRig,
       torsoPivot,
       headPivot,
+      craniumGroup,
+      headMesh,
       jawMesh,
       leftArmPivot,
       rightArmPivot,
@@ -747,13 +1257,16 @@ export class ZombieManager {
       elbows,
       knees,
       hitboxes,
+      liveStumps: [],
       stalkerMaterials: classKey === 'STALKER' ? [skinMat, shirtMat, pantsMat] : null
     };
   }
 
   spawnZombie(classKey, position, opts = {}) {
-    // Toda criacao passa por esta guarda, inclusive reforcos do Gritador.
-    if ((!opts.networkId && !this.isEnvironmentNight()) || this.zombies.length >= CONFIG.MAX_ACTIVE_ZOMBIES) return null;
+    // Regra estrita: NENHUM zumbi nasce durante o DIA (apenas a noite ou replicacao de rede valida)
+    if ((!opts.networkId && !this.isEnvironmentNight()) || this.zombies.length >= CONFIG.MAX_ACTIVE_ZOMBIES) {
+      return null;
+    }
     const cfg = ZOMBIE_CLASSES[classKey] || ZOMBIE_CLASSES.WALKER;
     const id = opts.networkId || this.nextZombieId++;
     if (opts.networkId) this.nextZombieId = Math.max(this.nextZombieId, id + 1);
@@ -767,6 +1280,7 @@ export class ZombieManager {
       this.hitboxMeshes.push(hb);
     }
 
+    const hpScale = (opts.hpMult || 1.0) * (opts.networkId ? 1.0 : this.difficultyMult.hp);
     const zombie = {
       id,
       classKey: cfg.id,
@@ -775,10 +1289,11 @@ export class ZombieManager {
       position: rig.root.position,
       velocityY: 0,
       yaw: Math.random() * Math.PI * 2,
-      hp: cfg.maxHp * (opts.hpMult || 1.0),
-      maxHp: cfg.maxHp * (opts.hpMult || 1.0),
+      hp: cfg.maxHp * hpScale,
+      maxHp: cfg.maxHp * hpScale,
       state: opts.forceChase ? 'CHASE' : 'WANDER',
       animTime: Math.random() * 10,
+      animSeed: (id * 1.6180339) % (Math.PI * 2),
       attackTimer: 0,
       spitTimer: 1.2 + Math.random() * 1.5,
       screamCooldown: opts.readyToScream !== false ? 0 : cfg.screamCooldown,
@@ -796,6 +1311,10 @@ export class ZombieManager {
       investigatePos: null,
       targetEntry: null,
       legDamage: { leftLeg: 0, rightLeg: 0 },
+      armDamage: { leftArm: 0, rightArm: 0 },
+      severedLive: { leftLeg: false, rightLeg: false, leftArm: false, rightArm: false },
+      forcedCrawler: false,
+      crawlTransition: 0,
       hitReaction: null
     };
 
@@ -803,22 +1322,78 @@ export class ZombieManager {
     return zombie;
   }
 
+  setDifficultyMultipliers({ waveCountMult = 1, zombieHpMult = 1, zombieDmgMult = 1, zombieSpeedMult = 1 } = {}) {
+    this.difficultyMult = {
+      count: waveCountMult,
+      hp: zombieHpMult,
+      dmg: zombieDmgMult,
+      speed: zombieSpeedMult
+    };
+  }
+
+  // Balanceamento progressivo de classes por onda:
+  // Onda 1: apenas Andarilhos (82%) e alguns Rastejantes (18%) — sem Corredores/Cuspidores/Brutamontes logo de cara!
+  // Onda 2: introduz Corredores moderados
+  // Onda 3: introduz Cuspidor e Espreitador
+  // Onda 4+: introduz Gritador e Chefe Brutamontes!
   pickWaveClass(waveNum) {
     const r = Math.random();
     if (waveNum <= 1) {
-      if (r < 0.52) return 'WALKER';
-      if (r < 0.72) return 'RUNNER';
-      if (r < 0.85) return 'CRAWLER';
-      if (r < 0.93) return 'SPITTER';
+      return r < 0.82 ? 'WALKER' : 'CRAWLER';
+    }
+    if (waveNum === 2) {
+      if (r < 0.62) return 'WALKER';
+      if (r < 0.82) return 'CRAWLER';
+      return 'RUNNER';
+    }
+    if (waveNum === 3) {
+      if (r < 0.46) return 'WALKER';
+      if (r < 0.68) return 'RUNNER';
+      if (r < 0.82) return 'CRAWLER';
+      if (r < 0.92) return 'SPITTER';
       return 'STALKER';
     }
-    if (r < 0.30) return 'WALKER';
-    if (r < 0.52) return 'RUNNER';
-    if (r < 0.65) return 'CRAWLER';
-    if (r < 0.77) return 'SPITTER';
-    if (r < 0.86) return 'SCREAMER';
+    if (r < 0.32) return 'WALKER';
+    if (r < 0.54) return 'RUNNER';
+    if (r < 0.67) return 'CRAWLER';
+    if (r < 0.79) return 'SPITTER';
+    if (r < 0.87) return 'SCREAMER';
     if (r < 0.94) return 'STALKER';
     return 'BRUTE';
+  }
+
+  getMaxConcurrentForWave(waveNum) {
+    if (waveNum <= 1) return Math.max(4, Math.round(5 * this.difficultyMult.count));
+    if (waveNum === 2) return Math.round(8 * this.difficultyMult.count);
+    if (waveNum === 3) return Math.round(11 * this.difficultyMult.count);
+    return Math.min(CONFIG.MAX_ACTIVE_ZOMBIES, Math.round((10 + waveNum * 3) * this.difficultyMult.count));
+  }
+
+  shoveZombies(origin, forward, range = 2.25, forceMult = 1.0) {
+    let pushedCount = 0;
+    for (const z of this.zombies) {
+      if (z.hp <= 0) continue;
+      const dx = z.position.x - origin.x;
+      const dz = z.position.z - origin.z;
+      const dy = Math.abs(z.position.y - origin.y);
+      const dist = Math.hypot(dx, dz);
+      if (dist > range || dy > 1.65) continue;
+
+      const dot = dist > 0.05 ? (dx / dist) * forward.x + (dz / dist) * forward.z : 1.0;
+      if (dot < 0.22 && dist > 0.85) continue;
+
+      const dir = dist > 0.05 ? new THREE.Vector3(dx / dist, 0, dz / dist) : forward.clone().setY(0).normalize();
+      const pushDist = (z.classKey === 'BRUTE' ? 0.42 : 1.18) * forceMult;
+      z.position.x += dir.x * pushDist;
+      z.position.z += dir.z * pushDist;
+      this.collision.resolveHorizontal(z.position, z.cfg.radius, z.position.y, z.forcedCrawler ? 0.58 : z.cfg.height);
+
+      z.staggerTimer = Math.max(z.staggerTimer, (z.classKey === 'BRUTE' ? 0.38 : 0.95) * forceMult);
+      z.hitReaction = { zone: 'body', subZone: 'torso', time: 0.38, maxTime: 0.38 };
+      if (z.state !== 'TRAPPED') z.state = 'CHASE';
+      pushedCount++;
+    }
+    return pushedCount;
   }
 
   findSafeSpawnAround(centerPos, minDist, maxDist) {
@@ -827,7 +1402,6 @@ export class ZombieManager {
       const dist = minDist + Math.random() * (maxDist - minDist);
       const sx = clamp(centerPos.x + Math.cos(ang) * dist, -CONFIG.WORLD_RADIUS + 4, CONFIG.WORLD_RADIUS - 4);
       const sz = clamp(centerPos.z + Math.sin(ang) * dist, -CONFIG.WORLD_RADIUS + 4, CONFIG.WORLD_RADIUS - 4);
-      // Nunca spawna dentro da cabana
       if (Math.abs(sx) < 7.8 && Math.abs(sz) < 6.8) continue;
       return new THREE.Vector3(sx, 0, sz);
     }
@@ -849,6 +1423,107 @@ export class ZombieManager {
     }
   }
 
+  // Amputacao em tempo real SOMENTE no membro especifico que sofreu trauma pesado em combate!
+  severLiveLimb(z, zone, knockDir = null) {
+    if (this.settings.gore === false || z.severedLive[zone]) return false;
+    const rig = z.rig;
+    const baseMats = this.sharedMaterials[z.classKey];
+    let subPart = null;
+    let parentPart = null;
+    let isLeg = false;
+
+    if (zone === 'leftLeg' && rig.knees[0] && z.classKey !== 'CRAWLER') {
+      subPart = rig.knees[0];
+      parentPart = rig.leftLegPivot;
+      isLeg = true;
+    } else if (zone === 'rightLeg' && rig.knees[1] && z.classKey !== 'CRAWLER') {
+      subPart = rig.knees[1];
+      parentPart = rig.rightLegPivot;
+      isLeg = true;
+    } else if (zone === 'leftArm' && rig.elbows[0]) {
+      subPart = rig.elbows[0];
+      parentPart = rig.leftArmPivot;
+    } else if (zone === 'rightArm' && rig.elbows[1]) {
+      subPart = rig.elbows[1];
+      parentPart = rig.rightArmPivot;
+    }
+
+    if (!subPart || !parentPart) return false;
+
+    z.severedLive[zone] = true;
+    subPart.updateWorldMatrix(true, true);
+    const partWorldPos = subPart.getWorldPosition(new THREE.Vector3());
+    const partQuat = subPart.getWorldQuaternion(new THREE.Quaternion());
+
+    // Desativa hitboxes da parte amputada para que tiros futuros passem no vazio!
+    const removedHitboxes = [];
+    subPart.traverse((obj) => {
+      if (obj.userData && obj.userData.zombieId === z.id) {
+        const idx = this.hitboxMeshes.indexOf(obj);
+        if (idx !== -1) {
+          this.hitboxMeshes.splice(idx, 1);
+          removedHitboxes.push(obj);
+        }
+      }
+    });
+    subPart.visible = false;
+
+    // Coto anatomico com musculo dilacerado e osso quebrado exposto
+    const stumpGroup = new THREE.Group();
+    stumpGroup.position.copy(subPart.position);
+    stumpGroup.userData.goreDecoration = true;
+
+    const fleshCollar = new THREE.Mesh(
+      new THREE.SphereGeometry(isLeg ? 0.064 : 0.050, 7, 5).scale(1, 0.55, 1),
+      baseMats.wound
+    );
+    const boneCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(isLeg ? 0.020 : 0.015, isLeg ? 0.017 : 0.013, 0.075, 6),
+      baseMats.bone
+    );
+    boneCore.position.y = -0.032;
+    stumpGroup.add(fleshCollar, boneCore);
+    parentPart.add(stumpGroup);
+
+    rig.liveStumps.push({ zone, subPart, parentPart, stumpGroup, removedHitboxes });
+
+    // Se perdeu uma perna/pe, o zumbi desaba no chao e passa a RASTEJAR sangrando!
+    if (isLeg) {
+      z.forcedCrawler = true;
+      z.staggerTimer = Math.max(z.staggerTimer, 0.45);
+    }
+
+    if (this.onZombieLimbSevered) {
+      this.onZombieLimbSevered(z, {
+        zone,
+        isLeg,
+        subPart,
+        stumpGroup,
+        worldPos: partWorldPos,
+        worldQuat: partQuat,
+        knockDir: knockDir || new THREE.Vector3(0, 0, 1)
+      });
+    }
+    return true;
+  }
+
+  restoreLiveSeveredLimbs(z) {
+    for (const entry of z.rig.liveStumps) {
+      entry.subPart.visible = true;
+      if (entry.stumpGroup.parent) entry.stumpGroup.parent.remove(entry.stumpGroup);
+      entry.stumpGroup.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+      });
+      if (z.hp > 0) {
+        for (const hb of entry.removedHitboxes) {
+          if (!this.hitboxMeshes.includes(hb)) this.hitboxMeshes.push(hb);
+        }
+      }
+      z.severedLive[entry.zone] = false;
+    }
+    z.rig.liveStumps = [];
+  }
+
   damageZombie(zombieId, amount, opts = {}) {
     const z = this.zombies.find((item) => item.id === zombieId);
     if (!z || z.hp <= 0) return { hit: false };
@@ -857,24 +1532,53 @@ export class ZombieManager {
       return { hit: true, killed: false, isHeadshot: opts.hitZone === 'head', zombie: z, damage: amount };
     }
 
-    const isHeadshot = opts.hitZone === 'head';
+    const zone = opts.hitZone || 'body';
+    const subZone = opts.subZone || zone;
+    const isHeadshot = zone === 'head';
     const mult = isHeadshot ? CONFIG.HEADSHOT_MULTIPLIER : 1.0;
     const finalDmg = amount * mult;
     z.hp -= finalDmg;
 
-    if (!isHeadshot && (opts.hitZone === 'leftLeg' || opts.hitZone === 'rightLeg')) {
-      z.legDamage[opts.hitZone] += finalDmg;
+    let limbSeveredNow = false;
+    if (zone === 'leftLeg' || zone === 'rightLeg') {
+      z.legDamage[zone] += finalDmg;
+      if (
+        z.hp > 0 &&
+        opts.allowLiveSever &&
+        this.settings.gore !== false &&
+        z.legDamage[zone] >= z.maxHp * 0.46
+      ) {
+        limbSeveredNow = this.severLiveLimb(z, zone, opts.knockDir);
+      }
+    } else if (zone === 'leftArm' || zone === 'rightArm') {
+      z.armDamage[zone] += finalDmg;
+      if (
+        z.hp > 0 &&
+        opts.allowLiveSever &&
+        this.settings.gore !== false &&
+        z.armDamage[zone] >= z.maxHp * 0.44
+      ) {
+        limbSeveredNow = this.severLiveLimb(z, zone, opts.knockDir);
+      }
     }
-    z.hitReaction = { zone: opts.hitZone || 'body', time: 0.32 };
+
+    const reactionDur = zone === 'leftLeg' || zone === 'rightLeg' ? 0.46 : 0.34;
+    z.hitReaction = {
+      zone,
+      subZone,
+      time: reactionDur,
+      maxTime: reactionDur
+    };
 
     if (z.state !== 'TRAPPED' && z.state !== 'SCREAMING') {
       z.state = 'CHASE';
     }
 
-    // Stagger e recuo fisico
     if (z.hp > 0 && Math.random() > z.cfg.staggerResist) {
-      z.staggerTimer = Math.max(z.staggerTimer, opts.staggerSec || 0.22);
+      const legBuckleBonus = zone === 'leftLeg' || zone === 'rightLeg' ? 0.14 : 0;
+      z.staggerTimer = Math.max(z.staggerTimer, (opts.staggerSec || 0.22) + legBuckleBonus);
     }
+
     if (opts.knockDir) {
       const k = (opts.knockForce || 0.45) * (1 - z.cfg.staggerResist * 0.65);
       z.position.x += opts.knockDir.x * k;
@@ -886,8 +1590,10 @@ export class ZombieManager {
     if (killed) {
       this.killZombie(z, {
         isHeadshot,
-        hitZone: opts.hitZone || 'body',
-        canSever: !!opts.canSever,
+        hitZone: zone,
+        subZone,
+        canSever: !!opts.canSever && !z.severedLive[zone],
+        heavyHeadshot: !!(isHeadshot && opts.heavyHeadshot),
         knockForce: opts.knockForce || 0.45,
         hitPoint: opts.hitPoint || z.position.clone().add(new THREE.Vector3(0, 1.0, 0)),
         knockDir: opts.knockDir || new THREE.Vector3(0, 0, 1)
@@ -898,6 +1604,7 @@ export class ZombieManager {
       hit: true,
       killed,
       isHeadshot,
+      limbSevered: limbSeveredNow,
       damage: Math.round(finalDmg),
       zombie: z
     };
@@ -907,7 +1614,12 @@ export class ZombieManager {
     if (!zombie || zombie.hp <= 0) return;
     zombie.trapTimer = Math.max(zombie.trapTimer, durationSec);
     zombie.state = 'TRAPPED';
-    this.damageZombie(zombie.id, damageAmount, { hitZone: hit.hitZone || 'body', hitPoint: hit.hitPoint, staggerSec: 0.4 });
+    this.damageZombie(zombie.id, damageAmount, {
+      hitZone: hit.hitZone || 'body',
+      hitPoint: hit.hitPoint,
+      allowLiveSever: !!hit.allowLiveSever,
+      staggerSec: 0.45
+    });
   }
 
   killZombie(z, deathInfo = {}) {
@@ -950,16 +1662,22 @@ export class ZombieManager {
   }
 
   triggerForestHorde(playerPos) {
+    if (!this.isEnvironmentNight()) return;
     this.hordeActive = true;
-    this.hordeCooldown = 48.0;
+    this.hordeCooldown = 62.0;
 
+    const waveCap = this.waveNumber <= 1 ? 10 : this.waveNumber === 2 ? 18 : CONFIG.HORDE_SIZE;
+    const desired = Math.round(waveCap * this.difficultyMult.count);
     const available = Math.max(0, CONFIG.MAX_ACTIVE_ZOMBIES - this.zombies.length);
-    const toSpawn = Math.min(CONFIG.HORDE_SIZE, available);
-    const hordeClasses = ['RUNNER', 'WALKER', 'RUNNER', 'STALKER', 'CRAWLER', 'SPITTER', 'SCREAMER', 'BRUTE'];
+    const toSpawn = Math.min(desired, available);
+    const hordeClasses =
+      this.waveNumber <= 1
+        ? ['WALKER', 'WALKER', 'CRAWLER', 'RUNNER']
+        : ['RUNNER', 'WALKER', 'RUNNER', 'STALKER', 'CRAWLER', 'SPITTER', 'SCREAMER', 'BRUTE'];
 
     for (let i = 0; i < toSpawn; i++) {
       const ang = (i / Math.max(1, toSpawn)) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
-      const dist = 16.5 + Math.random() * 11.0;
+      const dist = 18.5 + Math.random() * 11.0;
       const sx = clamp(playerPos.x + Math.cos(ang) * dist, -CONFIG.WORLD_RADIUS + 4, CONFIG.WORLD_RADIUS - 4);
       const sz = clamp(playerPos.z + Math.sin(ang) * dist, -CONFIG.WORLD_RADIUS + 4, CONFIG.WORLD_RADIUS - 4);
       if (Math.abs(sx) < 7.2 && Math.abs(sz) < 6.2) continue;
@@ -968,7 +1686,6 @@ export class ZombieManager {
       this.spawnZombie(cls, new THREE.Vector3(sx, 0, sz), { forceChase: true });
     }
 
-    // Todos os zumbis ja existentes na floresta tambem convergem!
     for (const z of this.zombies) {
       if (z.state !== 'TRAPPED') z.state = 'CHASE';
     }
@@ -1026,6 +1743,20 @@ export class ZombieManager {
     return Boolean(this.environment.isNight);
   }
 
+  startNightSubWave() {
+    this.waveNumber += 1;
+    this.subWavesTriggeredInNight += 1;
+    const baseTable = [0, 4, 6, 8, 11, 14, 17, 20];
+    const baseCount =
+      this.waveNumber < baseTable.length
+        ? baseTable[this.waveNumber]
+        : Math.min(26, Math.round(8 + this.waveNumber * 2.5));
+    const bloodMoonMult = this.environment && this.environment.activeEvent === 'BLOOD_MOON' ? 1.2 : 1.0;
+    this.nightSpawnsRemaining = Math.max(2, Math.round(baseCount * this.difficultyMult.count * bloodMoonMult));
+    this.nightSpawnTimer = 1.4;
+    if (this.onWaveStart) this.onWaveStart(this.waveNumber);
+  }
+
   updateWaveAndHordeDirector(dt, player) {
     const isNight = this.isEnvironmentNight();
 
@@ -1033,54 +1764,84 @@ export class ZombieManager {
       this.hordeCooldown = Math.max(0, this.hordeCooldown - dt);
     }
 
-    // Transicao Dia -> Noite inicia nova onda escalonada!
     if (isNight && !this.wasNight) {
-      this.waveNumber = Math.max(this.waveNumber + 1, this.environment.dayNumber || 1);
-      this.nightSpawnsRemaining = Math.min(26, 8 + this.waveNumber * 4);
-      this.nightSpawnTimer = 1.2;
-      if (this.onWaveStart) this.onWaveStart(this.waveNumber);
+      this.subWavesTriggeredInNight = 0;
+      this.startNightSubWave();
     }
     if (!isNight && this.wasNight) {
       this.hordeActive = false;
+      this.hordeWarnTimer = 0;
+      this.hordeWarnNotified = false;
       this.nightSpawnsRemaining = 0;
     }
     this.wasNight = isNight;
 
-    // Gatilho da Horda Noturna (> 12m fora das paredes da cabana durante a noite!)
-    const cabinDist = this.cabin.getDistanceFromCabin(player.position);
-    if (isNight && cabinDist > CONFIG.HORDE_TRIGGER_DISTANCE) {
-      if (!this.hordeActive && this.hordeCooldown <= 0) {
-        this.triggerForestHorde(player.position);
-      }
-    } else if (cabinDist <= CONFIG.HORDE_TRIGGER_DISTANCE - 2.0) {
-      this.hordeActive = false;
+    // Durante o DIA nao ha NENHUM spawn de zumbi (exploracao e fortificacao tensa)!
+    if (!isNight) return;
+
+    // 3 ondas progressivas cadenciadas ao longo dos 10 minutos (600s) da noite (0:00, 3:20, 6:40)
+    const nightElapsed = typeof this.environment?.phaseElapsed === 'number' ? this.environment.phaseElapsed : 0;
+    if (this.subWavesTriggeredInNight === 1 && nightElapsed >= 200 && this.nightSpawnsRemaining === 0) {
+      this.startNightSubWave();
+    } else if (this.subWavesTriggeredInNight === 2 && nightElapsed >= 400 && this.nightSpawnsRemaining === 0) {
+      this.startNightSubWave();
     }
 
-    // Spawns da onda noturna
-    if (isNight && this.nightSpawnsRemaining > 0) {
+    const cabinDist = this.cabin.getDistanceFromCabin(player.position);
+    if (cabinDist > CONFIG.HORDE_TRIGGER_DISTANCE) {
+      if (!this.hordeActive && this.hordeCooldown <= 0) {
+        if (!this.hordeWarnNotified) {
+          this.hordeWarnNotified = true;
+          if (this.onHordeWarning) this.onHordeWarning();
+        }
+        this.hordeWarnTimer += dt;
+        if (this.hordeWarnTimer >= 3.2) {
+          this.hordeWarnTimer = 0;
+          this.triggerForestHorde(player.position);
+        }
+      }
+    } else {
+      this.hordeWarnTimer = Math.max(0, this.hordeWarnTimer - dt * 2.0);
+      if (cabinDist <= CONFIG.HORDE_TRIGGER_DISTANCE - 1.5) {
+        this.hordeActive = false;
+        this.hordeWarnNotified = false;
+      }
+    }
+
+    const maxConcurrent = this.getMaxConcurrentForWave(this.waveNumber);
+
+    if (this.nightSpawnsRemaining > 0) {
       this.nightSpawnTimer -= dt;
       if (this.nightSpawnTimer <= 0) {
-        this.nightSpawnTimer = 2.4;
-        const batch = Math.min(2, this.nightSpawnsRemaining);
-        for (let b = 0; b < batch; b++) {
-          const cls = this.pickWaveClass(this.waveNumber);
-          const pos = this.findSafeSpawnAround(new THREE.Vector3(0, 0, 0), 20, 36);
-          this.spawnZombie(cls, pos, { forceChase: true });
-          this.nightSpawnsRemaining--;
+        const interval = this.waveNumber <= 1 ? 7.8 : this.waveNumber === 2 ? 5.8 : 4.4;
+        this.nightSpawnTimer = interval;
+
+        if (this.zombies.length < maxConcurrent) {
+          const batch = this.waveNumber >= 4 ? Math.min(2, this.nightSpawnsRemaining) : 1;
+          for (let b = 0; b < batch; b++) {
+            if (this.zombies.length >= maxConcurrent) break;
+            const cls = this.pickWaveClass(this.waveNumber);
+            const pos = this.findSafeSpawnAround(new THREE.Vector3(0, 0, 0), 26, 42);
+            this.spawnZombie(cls, pos, { forceChase: true });
+            this.nightSpawnsRemaining--;
+          }
         }
       }
     }
 
-    // Populacao ambiente somente durante a noite. Sobreviventes permanecem ao amanhecer.
-    if (!isNight) return;
     this.ambientCheckTimer -= dt;
     if (this.ambientCheckTimer <= 0) {
-      this.ambientCheckTimer = 4.5;
-      const targetAmbient = 10;
-      if (this.zombies.length < targetAmbient) {
-        const dayClasses = ['WALKER', 'WALKER', 'CRAWLER', 'RUNNER', 'SPITTER', 'STALKER'];
-        const cls = dayClasses[Math.floor(Math.random() * dayClasses.length)];
-        const pos = this.findSafeSpawnAround(new THREE.Vector3(0, 0, 0), 22, 46);
+      this.ambientCheckTimer = this.waveNumber <= 1 ? 15.0 : 10.0;
+      const targetAmbient =
+        this.waveNumber <= 1
+          ? Math.min(2, maxConcurrent)
+          : Math.min(maxConcurrent - 1, 2 + this.waveNumber);
+      if (this.zombies.length < targetAmbient && this.nightSpawnsRemaining === 0) {
+        const cls =
+          this.waveNumber <= 1
+            ? 'WALKER'
+            : ['WALKER', 'WALKER', 'CRAWLER', 'RUNNER'][Math.floor(Math.random() * 4)];
+        const pos = this.findSafeSpawnAround(new THREE.Vector3(0, 0, 0), 28, 48);
         this.spawnZombie(cls, pos, { forceChase: false });
       }
     }
@@ -1092,14 +1853,12 @@ export class ZombieManager {
     const dz = player.position.z - z.position.z;
     const dist = Math.hypot(dx, dz);
 
-    // 1. Olfato (triplica alcance quando o jogador esta sangrando!)
     const smellRange = player.isBleeding ? 17.5 : 5.2;
     if (dist <= smellRange) {
       z.state = 'CHASE';
       return;
     }
 
-    // 2. Visao escalada pela exposicao de luz das 7 lampadas da cabana (reduzida por barricadas!) + lanterna + postura
     const isNight = this.isEnvironmentNight();
     const cabinLit = this.cabin.getLightExposureRatio(player.flashlightOn, isNight);
     const playerInside = this.cabin.getLocationTag(player.position) !== 'FOREST';
@@ -1126,7 +1885,6 @@ export class ZombieManager {
     const zInside = Math.abs(z.position.x) < 5.85 && Math.abs(z.position.z) < 4.85;
     const pInside = Math.abs(player.position.x) < 5.85 && Math.abs(player.position.z) < 4.85;
 
-    // Se o zumbi esta fora da cabana e o jogador esta dentro, escolhe a porta/janela mais vantajosa!
     if (!zInside && pInside && this.entryPoints.length > 0) {
       let bestEp = null;
       let bestScore = Infinity;
@@ -1154,18 +1912,15 @@ export class ZombieManager {
 
     z.targetEntry = null;
 
-    // Se ambos na cabana mas em andares diferentes, guia ate o pe/topo da escada correspondente!
     if (zInside && pInside) {
       const dy = player.position.y - z.position.y;
       if (dy > 1.5 && z.position.y < 1.2) {
-        // Jogador no sotao -> pe da escada do sotao (x=1.8, z=4.05)
         if (Math.hypot(z.position.x - 1.8, z.position.z - 4.05) > 0.9) {
           return new THREE.Vector3(1.8, 0, 4.05);
         }
         return new THREE.Vector3(1.8, 3.0, 0.9);
       }
       if (dy < -1.5 && z.position.y > -0.5) {
-        // Jogador no porao -> topo da escada do porao
         if (Math.hypot(z.position.x - -4.9, z.position.z - -1.2) > 1.0) {
           return new THREE.Vector3(-4.9, 0, -1.2);
         }
@@ -1176,11 +1931,12 @@ export class ZombieManager {
   }
 
   animateZombieRig(z, dt, movingSpeed, distToPlayer) {
-    z.animTime += dt * (2.5 + movingSpeed * 1.65);
-    const t = z.animTime;
+    const seed = z.animSeed || 0;
+    z.animTime += dt * (2.2 + movingSpeed * 1.85);
+    const t = z.animTime + seed;
     const rig = z.rig;
 
-    // Stalker camufla parcialmente longe (>5.5m) e se materializa no bote!
+    // Camuflagem espectral do Stalker
     if (rig.stalkerMaterials) {
       const targetOp = distToPlayer < 5.2 ? 0.98 : 0.42;
       for (const m of rig.stalkerMaterials) {
@@ -1188,73 +1944,177 @@ export class ZombieManager {
       }
     }
 
-    if (z.classKey === 'CRAWLER') {
-      rig.elbows[0].rotation.x = 0.3 + Math.sin(t * 1.4) * 0.25;
-      rig.elbows[1].rotation.x = 0.3 - Math.sin(t * 1.4) * 0.25;
-      const crawl = Math.sin(t * 1.4);
-      rig.leftArmPivot.rotation.x = -1.35 + crawl * 0.65;
-      rig.rightArmPivot.rotation.x = -1.35 - crawl * 0.65;
-      rig.bodyRig.position.y = Math.abs(crawl) * 0.04;
-      rig.headPivot.rotation.y = Math.sin(t * 0.7) * 0.18;
+    // Pulso de ataque visceral (wind-up -> bote -> retorno)
+    const atkElapsed = z.cfg.attackCooldown - z.attackTimer;
+    const atkPulse =
+      z.attackTimer > 0 && atkElapsed >= 0 && atkElapsed < 0.42
+        ? Math.sin((atkElapsed / 0.42) * Math.PI)
+        : 0;
+
+    // 1. MODO RASTEJANTE (nativo CRAWLER ou zumbi que teve a perna/pe destruido em combate!)
+    if (z.classKey === 'CRAWLER' || z.forcedCrawler) {
+      if (z.forcedCrawler && z.classKey !== 'CRAWLER') {
+        z.crawlTransition = clamp((z.crawlTransition || 0) + dt * 5.2, 0, 1);
+        const ct = z.crawlTransition;
+        rig.torsoPivot.position.y = lerp(0.92, 0.25, ct);
+        rig.torsoPivot.rotation.x = lerp(0.2, Math.PI * 0.43, ct);
+        rig.leftLegPivot.position.y = lerp(0.88, 0.20, ct);
+        rig.rightLegPivot.position.y = lerp(0.88, 0.20, ct);
+        rig.leftLegPivot.rotation.x = lerp(0, Math.PI * 0.46, ct);
+        rig.rightLegPivot.rotation.x = lerp(0, Math.PI * 0.46, ct);
+        if (rig.knees[0]) rig.knees[0].rotation.x = 0.25 + Math.sin(t * 1.4) * 0.18;
+        if (rig.knees[1]) rig.knees[1].rotation.x = 0.25 - Math.sin(t * 1.4) * 0.18;
+      }
+
+      const crawl = Math.sin(t * 1.45);
+      const pullL = z.severedLive.leftArm ? 0.15 : 1.0;
+      const pullR = z.severedLive.rightArm ? 0.15 : 1.0;
+      rig.leftArmPivot.rotation.set(-1.42 + crawl * 0.68 * pullL - atkPulse * 0.55, 0, 0.14);
+      rig.rightArmPivot.rotation.set(-1.42 - crawl * 0.68 * pullR - atkPulse * 0.55, 0, -0.14);
+      rig.elbows[0].rotation.x = -0.45 + Math.max(0, -crawl) * 0.52;
+      rig.elbows[1].rotation.x = -0.45 + Math.max(0, crawl) * 0.52;
+      rig.torsoPivot.rotation.y = crawl * 0.16;
+      rig.torsoPivot.rotation.z = -crawl * 0.09;
+      rig.bodyRig.position.y = Math.abs(crawl) * 0.042;
+      rig.headPivot.rotation.set(-Math.PI * 0.34 - atkPulse * 0.2, Math.sin(t * 0.7) * 0.20, crawl * 0.08);
+      rig.jawMesh.position.y = 0.01 - atkPulse * 0.04;
       return;
     }
 
+    // 2. GRITADOR CONVOCANDO REFORCOS
     if (z.state === 'SCREAMING') {
-      // Gritador abre os bracos e joga a cabeca para tras urrando!
-      rig.leftArmPivot.rotation.set(0.35, 0, 0.85);
-      rig.rightArmPivot.rotation.set(0.35, 0, -0.85);
-      rig.headPivot.rotation.x = -0.65;
-      rig.jawMesh.position.y = -0.04 + Math.sin(t * 18) * 0.015;
+      rig.leftArmPivot.rotation.set(0.32, 0, 0.88);
+      rig.rightArmPivot.rotation.set(0.32, 0, -0.88);
+      rig.elbows[0].rotation.x = -0.55;
+      rig.elbows[1].rotation.x = -0.55;
+      rig.torsoPivot.rotation.x = -0.22 + Math.sin(t * 14) * 0.03;
+      rig.headPivot.rotation.set(-0.68, Math.sin(t * 11) * 0.08, 0);
+      rig.jawMesh.position.y = -0.052 + Math.sin(t * 20) * 0.014;
       return;
     }
 
+    // 3. LOCOMOCAO BIPEDE COM MANCAR ASSIMETRICO REALISTA E PESO CORPORAL
     const gait = clamp(movingSpeed / Math.max(0.1, z.cfg.speed), 0, 1);
-    const stride = Math.sin(t) * gait;
-    const limp = clamp((z.legDamage.leftLeg - z.legDamage.rightLeg) / z.maxHp, -0.7, 0.7);
-    rig.bodyRig.position.y = Math.abs(stride) * 0.035;
-    rig.bodyRig.rotation.z = Math.sin(t) * 0.045 * gait + limp * 0.18;
-    rig.torsoPivot.rotation.z = -Math.sin(t) * 0.07 * gait;
-    rig.headPivot.rotation.y = Math.sin(t * 0.48) * 0.10;
-    rig.headPivot.rotation.x = Math.sin(t * 0.6) * 0.06;
-    const legAmp = z.classKey === 'RUNNER' ? 0.85 : z.classKey === 'BRUTE' ? 0.52 : 0.62;
-    rig.leftLegPivot.rotation.x = stride * legAmp * (1 - Math.max(0, limp));
-    rig.rightLegPivot.rotation.x = -stride * legAmp * (1 + Math.min(0, limp));
-    rig.knees[0].rotation.x = Math.max(0, -stride) * 0.58;
-    rig.knees[1].rotation.x = Math.max(0, stride) * 0.58;
-    rig.elbows[0].rotation.x = -0.28 - Math.max(0, stride) * 0.2;
-    rig.elbows[1].rotation.x = -0.34 - Math.max(0, -stride) * 0.2;
+    const leftRatio = clamp(z.legDamage.leftLeg / z.maxHp, 0, 1);
+    const rightRatio = clamp(z.legDamage.rightLeg / z.maxHp, 0, 1);
+    const limp = clamp((z.legDamage.leftLeg - z.legDamage.rightLeg) / z.maxHp, -0.85, 0.85);
+    const anyLegHurt = Math.max(leftRatio, rightRatio);
 
-    // Animacao de golpe de ataque
-    const atkPulse = z.attackTimer > z.cfg.attackCooldown - 0.36
-      ? Math.sin(((z.cfg.attackCooldown - z.attackTimer) / 0.36) * Math.PI)
-      : 0;
+    // Passo cadaverico assimetrico (hitch-step: uma perna impulsiona, a outra arrasta)
+    const hitch = z.classKey === 'RUNNER' || z.classKey === 'STALKER' ? 0.12 : 0.28;
+    const rawWave = Math.sin(t) + hitch * Math.sin(t * 2.0 + 0.6);
+    const stride = clamp(rawWave / (1 + hitch), -1, 1) * gait;
+    const idleSway = (1 - gait) * Math.sin(t * 0.55);
 
-    if (z.classKey === 'RUNNER') {
-      rig.torsoPivot.rotation.x = 0.28;
-      rig.leftArmPivot.rotation.x = -0.95 - stride * 0.55 - atkPulse * 0.95;
-      rig.rightArmPivot.rotation.x = -0.95 + stride * 0.55 - atkPulse * 0.95;
-    } else if (z.classKey === 'BRUTE') {
-      rig.torsoPivot.rotation.x = 0.18;
-      rig.leftArmPivot.rotation.x = -0.65 - atkPulse * 1.25 + stride * 0.25;
-      rig.rightArmPivot.rotation.x = -0.65 - atkPulse * 1.25 - stride * 0.25;
-    } else {
-      rig.torsoPivot.rotation.x = 0.14 + Math.sin(t * 0.5) * 0.05;
-      rig.leftArmPivot.rotation.x = -1.28 + Math.sin(t * 0.8) * 0.16 - atkPulse * 0.85;
-      rig.rightArmPivot.rotation.x = -1.22 - Math.sin(t * 0.8) * 0.16 - atkPulse * 0.85;
+    // Afundamento de quadril quando apoia na perna baleada!
+    const limpDip =
+      (leftRatio > 0.05 ? Math.max(0, stride) * leftRatio * 0.13 : 0) +
+      (rightRatio > 0.05 ? Math.max(0, -stride) * rightRatio * 0.13 : 0);
+
+    rig.bodyRig.position.y = Math.abs(stride) * (z.classKey === 'BRUTE' ? 0.052 : 0.038) - limpDip;
+    rig.bodyRig.rotation.z =
+      Math.sin(t) * (0.058 + anyLegHurt * 0.09) * gait +
+      limp * 0.28 +
+      idleSway * 0.03;
+
+    // Torcao contraria de ombros/coluna durante a passada
+    rig.torsoPivot.rotation.y = -stride * (z.classKey === 'RUNNER' ? 0.18 : 0.12) + atkPulse * 0.14;
+    rig.torsoPivot.rotation.z = -Math.sin(t) * 0.075 * gait - limp * 0.11;
+
+    // Pernas e joelhos: perna ferida fica semiflexionada arrastando o pe no chao!
+    const legAmp = z.classKey === 'RUNNER' ? 0.92 : z.classKey === 'BRUTE' ? 0.56 : 0.66;
+    const leftDrag = 1 - leftRatio * 0.62;
+    const rightDrag = 1 - rightRatio * 0.62;
+
+    rig.leftLegPivot.rotation.x = stride * legAmp * leftDrag - leftRatio * 0.26;
+    rig.rightLegPivot.rotation.x = -stride * legAmp * rightDrag - rightRatio * 0.26;
+    rig.leftLegPivot.rotation.z = -leftRatio * 0.16;
+    rig.rightLegPivot.rotation.z = rightRatio * 0.16;
+
+    if (rig.knees[0]) {
+      rig.knees[0].rotation.x = Math.max(0, -stride) * 0.72 * leftDrag + leftRatio * 0.58;
+    }
+    if (rig.knees[1]) {
+      rig.knees[1].rotation.x = Math.max(0, stride) * 0.72 * rightDrag + rightRatio * 0.58;
     }
 
-    rig.leftArmPivot.rotation.z = 0.08;
-    rig.rightArmPivot.rotation.z = -0.08;
+    // Postura de tronco e bracos especifica por classe (respeita braco amputado!)
+    const hasLeftArm = !z.severedLive.leftArm;
+    const hasRightArm = !z.severedLive.rightArm;
+
+    if (z.classKey === 'RUNNER' || z.classKey === 'STALKER') {
+      rig.torsoPivot.rotation.x = 0.34 + Math.abs(stride) * 0.08 + atkPulse * 0.24;
+      rig.leftArmPivot.rotation.x = -1.02 - stride * 0.68 - (hasLeftArm ? atkPulse * 1.05 : 0);
+      rig.rightArmPivot.rotation.x = -1.02 + stride * 0.68 - (hasRightArm ? atkPulse * 1.05 : 0);
+      rig.elbows[0].rotation.x = -0.68 - Math.max(0, stride) * 0.32 + atkPulse * 0.35;
+      rig.elbows[1].rotation.x = -0.68 - Math.max(0, -stride) * 0.32 + atkPulse * 0.35;
+    } else if (z.classKey === 'BRUTE') {
+      rig.torsoPivot.rotation.x = 0.22 + Math.abs(stride) * 0.06 + atkPulse * 0.28;
+      rig.leftArmPivot.rotation.x = -0.68 + stride * 0.36 - (hasLeftArm ? atkPulse * 1.38 : 0);
+      rig.rightArmPivot.rotation.x = -0.68 - stride * 0.36 - (hasRightArm ? atkPulse * 1.38 : 0);
+      rig.elbows[0].rotation.x = -0.44 - atkPulse * 0.25;
+      rig.elbows[1].rotation.x = -0.44 - atkPulse * 0.25;
+    } else {
+      // Andarilho / Cuspidor / Gritador: maos famintas estendidas assimetricamente tentando agarrar
+      rig.torsoPivot.rotation.x = 0.20 + Math.sin(t * 0.5) * 0.06 + anyLegHurt * 0.14 + atkPulse * 0.26;
+      const reachL = hasLeftArm ? -1.26 + Math.sin(t * 0.85) * 0.22 - atkPulse * 0.92 : -0.35;
+      const reachR = hasRightArm ? -1.12 - Math.sin(t * 0.85 + 0.9) * 0.24 - atkPulse * 0.92 : -0.35;
+      rig.leftArmPivot.rotation.x = reachL;
+      rig.rightArmPivot.rotation.x = reachR;
+      rig.elbows[0].rotation.x = -0.36 - Math.sin(t * 1.1) * 0.18 + atkPulse * 0.28;
+      rig.elbows[1].rotation.x = -0.44 + Math.sin(t * 1.1) * 0.18 + atkPulse * 0.28;
+    }
+
+    rig.leftArmPivot.rotation.z = 0.10 + idleSway * 0.04 - atkPulse * 0.18;
+    rig.rightArmPivot.rotation.z = -0.10 - idleSway * 0.04 + atkPulse * 0.18;
+
+    // Cabeca pendendo com movimento secundario atrasado e mandibula estalando no bote
+    rig.headPivot.rotation.x = -0.08 + Math.sin(t * 0.62) * 0.08 - atkPulse * 0.18;
+    rig.headPivot.rotation.y = Math.sin(t * 0.48) * 0.14 + stride * 0.06;
+    rig.headPivot.rotation.z =
+      (z.classKey === 'WALKER' ? 0.22 : z.classKey === 'SCREAMER' ? -0.18 : 0.06) +
+      Math.sin(t * 0.42) * 0.06;
+    rig.jawMesh.position.y =
+      (z.classKey === 'SCREAMER' ? -0.022 : 0.02) -
+      atkPulse * 0.042 -
+      Math.max(0, Math.sin(t * 1.7)) * 0.012;
+
+    // 4. REACAO FISICA LOCALIZADA IMEDIATA AO TIRO / GOLPE (joelho dobra no tiro no pe/perna!)
     if (z.hitReaction && z.hitReaction.time > 0) {
       z.hitReaction.time = Math.max(0, z.hitReaction.time - dt);
-      const flinch = Math.sin((z.hitReaction.time / 0.32) * Math.PI);
-      if (z.hitReaction.zone === 'head') rig.headPivot.rotation.x -= flinch * 0.55;
-      else if (z.hitReaction.zone === 'leftArm') rig.leftArmPivot.rotation.z += flinch * 0.5;
-      else if (z.hitReaction.zone === 'rightArm') rig.rightArmPivot.rotation.z -= flinch * 0.5;
-      else rig.torsoPivot.rotation.x -= flinch * 0.22;
+      const norm = z.hitReaction.time / Math.max(0.01, z.hitReaction.maxTime || 0.34);
+      const flinch = Math.sin(norm * Math.PI);
+      const rz = z.hitReaction.zone;
+
+      if (rz === 'head') {
+        rig.headPivot.rotation.x -= flinch * 0.72;
+        rig.torsoPivot.rotation.x -= flinch * 0.20;
+      } else if (rz === 'leftArm') {
+        rig.leftArmPivot.rotation.x += flinch * 0.65;
+        rig.leftArmPivot.rotation.z += flinch * 0.58;
+        rig.torsoPivot.rotation.y += flinch * 0.34;
+      } else if (rz === 'rightArm') {
+        rig.rightArmPivot.rotation.x += flinch * 0.65;
+        rig.rightArmPivot.rotation.z -= flinch * 0.58;
+        rig.torsoPivot.rotation.y -= flinch * 0.34;
+      } else if (rz === 'leftLeg') {
+        rig.leftLegPivot.rotation.x -= flinch * 0.55;
+        if (rig.knees[0]) rig.knees[0].rotation.x += flinch * 1.15;
+        rig.bodyRig.position.y -= flinch * 0.18;
+        rig.bodyRig.rotation.z += flinch * 0.28;
+        rig.torsoPivot.rotation.x += flinch * 0.26;
+      } else if (rz === 'rightLeg') {
+        rig.rightLegPivot.rotation.x -= flinch * 0.55;
+        if (rig.knees[1]) rig.knees[1].rotation.x += flinch * 1.15;
+        rig.bodyRig.position.y -= flinch * 0.18;
+        rig.bodyRig.rotation.z -= flinch * 0.28;
+        rig.torsoPivot.rotation.x += flinch * 0.26;
+      } else {
+        // Impacto no tronco/abdomen dobra o corpo no impacto
+        rig.torsoPivot.rotation.x += flinch * 0.32;
+        rig.headPivot.rotation.x += flinch * 0.22;
+      }
     }
-    rig.headPivot.rotation.z = (z.classKey === 'WALKER' ? 0.18 : 0) + Math.sin(t * 0.4) * 0.05;
-    rig.jawMesh.position.y = 0.02 - atkPulse * 0.035;
   }
 
   update(dt, player, otherPlayers = []) {
@@ -1270,8 +2130,16 @@ export class ZombieManager {
     for (let i = 0; i < this.zombies.length; i++) {
       const z = this.zombies[i];
       if (z.hp <= 0) continue;
-      const candidates = [player, ...otherPlayers].filter(p => !p.isDead);
-      const target = candidates.reduce((best, p) => !best || p.position.distanceToSquared(z.position) < best.position.distanceToSquared(z.position) ? p : best, null) || player;
+
+      const candidates = [player, ...otherPlayers].filter((p) => !p.isDead);
+      const target =
+        candidates.reduce(
+          (best, p) =>
+            !best || p.position.distanceToSquared(z.position) < best.position.distanceToSquared(z.position)
+              ? p
+              : best,
+          null
+        ) || player;
 
       if (z.attackTimer > 0) z.attackTimer = Math.max(0, z.attackTimer - dt);
       if (z.spitTimer > 0) z.spitTimer = Math.max(0, z.spitTimer - dt);
@@ -1283,7 +2151,6 @@ export class ZombieManager {
       );
       const dyPlayer = Math.abs(target.position.y - z.position.y);
 
-      // Estado: preso em armadilha de urso!
       if (z.trapTimer > 0) {
         z.trapTimer = Math.max(0, z.trapTimer - dt);
         if (z.trapTimer <= 0) z.state = 'CHASE';
@@ -1291,14 +2158,12 @@ export class ZombieManager {
         continue;
       }
 
-      // Estado: atordoado por impacto
       if (z.staggerTimer > 0) {
         z.staggerTimer = Math.max(0, z.staggerTimer - dt);
         this.animateZombieRig(z, dt, 0, distToPlayer);
         continue;
       }
 
-      // Estado: Gritador urrando para convocar reforcos!
       if (z.state === 'SCREAMING') {
         z.screamCastTimer -= dt;
         this.animateZombieRig(z, dt, 0, distToPlayer);
@@ -1319,9 +2184,9 @@ export class ZombieManager {
         this.evaluateSenses(z, target);
       }
 
-      // Habilidade especial do Gritador ao avistar o jogador
       if (
         z.classKey === 'SCREAMER' &&
+        !z.forcedCrawler &&
         z.state === 'CHASE' &&
         z.screamCooldown <= 0 &&
         distToPlayer < 19.0
@@ -1332,9 +2197,9 @@ export class ZombieManager {
         continue;
       }
 
-      // Habilidade especial do Cuspidor Acido a media distancia
       if (
         z.classKey === 'SPITTER' &&
+        !z.forcedCrawler &&
         z.state === 'CHASE' &&
         z.spitTimer <= 0 &&
         distToPlayer > 3.6 &&
@@ -1352,8 +2217,9 @@ export class ZombieManager {
         }
       }
 
+      const bloodMoonSpeed = this.environment?.activeEvent === 'BLOOD_MOON' ? 1.12 : 1.0;
       let moveGoal = null;
-      let moveSpeed = z.cfg.speed;
+      let moveSpeed = z.cfg.speed * this.difficultyMult.speed * bloodMoonSpeed;
 
       if (z.state === 'WANDER' || z.state === 'IDLE') {
         moveSpeed = z.cfg.speed * 0.42;
@@ -1391,7 +2257,6 @@ export class ZombieManager {
           }
         }
       } else {
-        // CHASE / ATTACK_PLAYER
         if (distToPlayer <= z.cfg.attackRange && dyPlayer < 1.45 && !target.isDead) {
           moveSpeed = 0;
           const faceX = target.position.x - z.position.x;
@@ -1402,7 +2267,14 @@ export class ZombieManager {
           if (z.attackTimer <= 0) {
             z.attackTimer = z.cfg.attackCooldown;
             const knockDir = new THREE.Vector3(faceX, 0, faceZ).normalize();
-            target.takeDamage(z.cfg.damage, {
+            // Reduz dano de garra se ambos os bracos foram amputados (so morde!)
+            const armPenalty =
+              z.severedLive.leftArm && z.severedLive.rightArm
+                ? 0.55
+                : z.severedLive.leftArm || z.severedLive.rightArm
+                  ? 0.82
+                  : 1.0;
+            target.takeDamage(Math.max(4, Math.round(z.cfg.damage * armPenalty)), {
               bleedChance: z.cfg.bleedChance,
               knockDir,
               knockForce: z.classKey === 'BRUTE' ? 6.2 : 2.8,
@@ -1440,8 +2312,15 @@ export class ZombieManager {
         }
       }
 
-      const legInjury = Math.max(z.legDamage.leftLeg, z.legDamage.rightLeg) / z.maxHp;
-      moveSpeed *= Math.max(0.42, 1 - legInjury * 0.8);
+      if (z.forcedCrawler) {
+        // Zumbi sem perna se arrasta lento pelas maos
+        const crawlArms = z.severedLive.leftArm && z.severedLive.rightArm ? 0.22 : 0.42;
+        moveSpeed = Math.min(moveSpeed, 1.55) * crawlArms * 2.1;
+      } else {
+        const legInjury = Math.max(z.legDamage.leftLeg, z.legDamage.rightLeg) / z.maxHp;
+        moveSpeed *= Math.max(0.38, 1 - legInjury * 0.92);
+      }
+
       let actualSpeed = 0;
       if (moveGoal && moveSpeed > 0.01) {
         let vx = moveGoal.x - z.position.x;
@@ -1451,7 +2330,6 @@ export class ZombieManager {
           vx /= vLen;
           vz /= vLen;
 
-          // Separacao suave entre zumbis para nao empilharem no mesmo ponto
           for (let j = 0; j < this.zombies.length; j++) {
             if (i === j) continue;
             const o = this.zombies[j];
@@ -1474,7 +2352,8 @@ export class ZombieManager {
           const prevZ = z.position.z;
           z.position.x += vx * moveSpeed * dt;
           z.position.z += vz * moveSpeed * dt;
-          this.collision.resolveHorizontal(z.position, z.cfg.radius, z.position.y, z.cfg.height);
+          const colHeight = z.forcedCrawler ? 0.58 : z.cfg.height;
+          this.collision.resolveHorizontal(z.position, z.cfg.radius, z.position.y, colHeight);
 
           actualSpeed = Math.hypot(z.position.x - prevX, z.position.z - prevZ) / Math.max(0.001, dt);
           const targetYaw = Math.atan2(vx, vz);
@@ -1486,7 +2365,6 @@ export class ZombieManager {
         }
       }
 
-      // Gravidade e suporte de piso/escadas
       const supportY = this.collision.getSupportHeight(z.position.x, z.position.z, z.position.y);
       if (z.position.y <= supportY + 0.06) {
         z.position.y = lerp(z.position.y, supportY, clamp(dt * 16, 0, 1));
@@ -1512,8 +2390,10 @@ export class ZombieManager {
   clearAll() {
     for (const z of this.zombies) {
       this.group.remove(z.rig.root);
-      z.rig.root.traverse(obj => { if (obj.geometry) obj.geometry.dispose(); });
-      if (z.rig.stalkerMaterials) z.rig.stalkerMaterials.forEach(mat => mat.dispose());
+      z.rig.root.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+      });
+      if (z.rig.stalkerMaterials) z.rig.stalkerMaterials.forEach((mat) => mat.dispose());
     }
     for (const p of this.spitProjectiles) {
       this.projectileGroup.remove(p.mesh);

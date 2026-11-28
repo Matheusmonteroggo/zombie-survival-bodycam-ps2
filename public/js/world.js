@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js?v=0.3.0';
-import { clamp, lerp, applyBoxWorldUVs } from './utils.js?v=0.3.0';
+import { CONFIG } from './config.js';
+import { clamp, lerp, applyBoxWorldUVs } from './utils.js';
 
 export class CabinWorld {
   constructor(scene, collision, textures) {
@@ -20,6 +20,10 @@ export class CabinWorld {
     this.fireplaceLight = null;
     this.emberMeshes = [];
     this.flameMeshes = [];
+    this.generator = null;
+    this.radio = null;
+    this.loreNotes = [];
+    this.blackoutActive = false;
     this.timeAcc = 0;
 
     this.materials = this.createMaterials();
@@ -30,6 +34,7 @@ export class CabinWorld {
     this.buildDoorsAndWindows();
     this.buildCabinLamps();
     this.buildDaylightWindowBounce();
+    this.buildGeneratorRadioAndNotes();
   }
 
   createMaterials() {
@@ -1369,8 +1374,9 @@ export class CabinWorld {
     let outdoorLampBonus = 0;
     const litPositions = [];
 
+    const powerAvailable = !this.blackoutActive || (this.generator && this.generator.isRunning);
     for (const lamp of this.lamps) {
-      if (lamp.isOn) {
+      if (lamp.isOn && powerAvailable) {
         activeCount++;
         if (lamp.id === 'porch_lamp') {
           outdoorLampBonus += lamp.detectionPct;
@@ -1705,13 +1711,201 @@ export class CabinWorld {
     }
 
     for (const lamp of this.lamps) {
-      if (!lamp.isOn) continue;
+      const powered = lamp.isOn && (!this.blackoutActive || (this.generator && this.generator.isRunning));
+      lamp.light.visible = powered;
+      lamp.bulbMat.color.setHex(powered ? 0xfff2c2 : 0x454946);
+      if (!powered) continue;
       if (lamp.flicker) {
         const dip = Math.sin(this.timeAcc * 18.5) > 0.95 ? 0.45 : 1.0;
         lamp.light.intensity = lamp.baseIntensity * dip;
       } else {
         lamp.light.intensity = lamp.baseIntensity;
       }
+    }
+
+    if (this.generator) {
+      const g = this.generator;
+      if (g.isRunning) {
+        g.fuel = Math.max(0, g.fuel - dt * 0.36);
+        g.engineBlock.position.y = 0.28 + Math.sin(this.timeAcc * 48) * 0.008;
+        g.engineBlock.position.x = Math.cos(this.timeAcc * 54) * 0.005;
+        g.ledMat.color.setHex(0x4eff6b);
+        for (const fl of g.floodLights) {
+          fl.visible = true;
+          fl.intensity = isNight ? 3.8 : 0.8;
+        }
+        if (g.fuel <= 0) {
+          g.isRunning = false;
+          if (this.onGeneratorEmpty) this.onGeneratorEmpty();
+        }
+      } else {
+        g.engineBlock.position.set(0, 0.28, 0);
+        g.ledMat.color.setHex(g.fuel > 1 ? 0xe69d35 : 0xd9382e);
+        for (const fl of g.floodLights) {
+          fl.visible = false;
+          fl.intensity = 0;
+        }
+      }
+    }
+
+    if (this.radio) {
+      if (this.radio.cooldown > 0) {
+        this.radio.cooldown = Math.max(0, this.radio.cooldown - dt);
+      }
+      const ready = this.radio.cooldown <= 0 && isNight;
+      this.radio.dialMat.color.setHex(
+        ready ? (Math.sin(this.timeAcc * 6) > 0 ? 0x72ff68 : 0x3ea838) : 0xd99b38
+      );
+    }
+  }
+
+  buildGeneratorRadioAndNotes() {
+    // 1. GERADOR DIESEL DE EMERGENCIA NA LATERAL DA VARANDA (X=6.55, Z=2.35)
+    const genRoot = new THREE.Group();
+    genRoot.position.set(6.55, -0.16, 2.35);
+    this.group.add(genRoot);
+
+    const redTankMat = new THREE.MeshStandardMaterial({
+      map: this.textures.paintedEnamel,
+      color: 0xb8322a,
+      roughness: 0.55,
+      flatShading: true
+    });
+    const baseSlab = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.08, 0.72), this.materials.stone);
+    baseSlab.position.y = 0.04;
+    const engineBlock = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.42, 0.50), this.materials.ironMetal);
+    engineBlock.position.set(0, 0.28, 0);
+    const fuelTank = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.20, 0.54), redTankMat);
+    fuelTank.position.set(0, 0.60, 0);
+    const fuelCap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 8), this.materials.rustMetal);
+    fuelCap.position.set(0.24, 0.72, 0);
+    const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.42, 7), this.materials.sootStone);
+    exhaust.position.set(-0.36, 0.64, -0.18);
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0xe69d38 });
+    const statusLed = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), ledMat);
+    statusLed.position.set(0.32, 0.42, 0.26);
+
+    for (const [fx, fz] of [[-0.44, -0.28], [0.44, -0.28], [-0.44, 0.28], [0.44, 0.28]]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.68, 6), this.materials.darkTimber);
+      post.position.set(fx, 0.38, fz);
+      genRoot.add(post);
+    }
+    genRoot.add(baseSlab, engineBlock, fuelTank, fuelCap, exhaust, statusLed);
+    this.collision.addCenteredBox(6.55, 0.22, 2.35, 1.05, 0.85, 0.74, 'cabin-generator');
+
+    // Holofotes externos ligados ao gerador (iluminam a frente e os fundos da cabana)
+    const floodFront = new THREE.SpotLight(0xfff0cc, 0, 26, Math.PI * 0.34, 0.5, 1.4);
+    floodFront.position.set(0, 3.05, 5.35);
+    const floodFrontTarget = new THREE.Object3D();
+    floodFrontTarget.position.set(0, 0, 13.5);
+    this.group.add(floodFront, floodFrontTarget);
+    floodFront.target = floodFrontTarget;
+
+    const floodRear = new THREE.SpotLight(0xfff0cc, 0, 22, Math.PI * 0.34, 0.5, 1.4);
+    floodRear.position.set(2.8, 2.95, -5.25);
+    const floodRearTarget = new THREE.Object3D();
+    floodRearTarget.position.set(3.2, 0, -12.5);
+    this.group.add(floodRear, floodRearTarget);
+    floodRear.target = floodRearTarget;
+
+    this.generator = {
+      isRunning: false,
+      fuel: 38,
+      maxFuel: 100,
+      worldPos: new THREE.Vector3(6.55, 0.4, 2.35),
+      engineBlock,
+      ledMat,
+      floodLights: [floodFront, floodRear]
+    };
+    this.interactables.push({
+      type: 'generator',
+      generator: this.generator,
+      meshes: [baseSlab, engineBlock, fuelTank, fuelCap]
+    });
+
+    // 2. RADIO TRANSCEPTOR MILITAR SOBRE A MESA DA SALA (X=-3.00, Y=0.80, Z=2.12)
+    const radioRoot = new THREE.Group();
+    radioRoot.position.set(-3.00, 0.80, 2.12);
+    radioRoot.rotation.y = 0.38;
+    this.group.add(radioRoot);
+
+    const radioCase = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.19, 0.20), this.materials.lampShade);
+    radioCase.position.y = 0.095;
+    const radioFace = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.015), this.materials.sootStone);
+    radioFace.position.set(0, 0.095, 0.102);
+    const dialMat = new THREE.MeshBasicMaterial({ color: 0xd99b38 });
+    const radioDial = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.036, 0.018), dialMat);
+    radioDial.position.set(-0.06, 0.12, 0.106);
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.008, 0.52, 5), this.materials.ironMetal);
+    antenna.position.set(0.12, 0.42, -0.05);
+    antenna.rotation.z = -0.14;
+    radioRoot.add(radioCase, radioFace, radioDial, antenna);
+
+    this.radio = {
+      cooldown: 0,
+      dropsCalled: 0,
+      worldPos: new THREE.Vector3(-3.00, 0.92, 2.12),
+      dialMat
+    };
+    this.interactables.push({
+      type: 'radio',
+      radio: this.radio,
+      meshes: [radioCase, radioFace, radioDial]
+    });
+
+    // 3. DIARIOS INTERNOS DA CABANA E PORAO
+    this.createLoreNoteMesh('note_cabin', -1.66, 0.806, 1.54, -0.28);
+    this.createLoreNoteMesh('note_basement', -0.82, -1.744, -2.52, 0.42);
+  }
+
+  createLoreNoteMesh(noteId, x, y, z, rotY = 0) {
+    const pageGroup = new THREE.Group();
+    pageGroup.position.set(x, y, z);
+    pageGroup.rotation.y = rotY;
+    this.group.add(pageGroup);
+
+    const paperMat = new THREE.MeshStandardMaterial({
+      color: 0xded4b8,
+      emissive: 0x2b2416,
+      emissiveIntensity: 0.35,
+      roughness: 0.92,
+      flatShading: true
+    });
+    const inkMat = new THREE.MeshBasicMaterial({ color: 0x3b2b20 });
+    const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.008, 0.26), paperMat);
+    const line1 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.009, 0.014), inkMat);
+    line1.position.set(0, 0.002, -0.06);
+    const line2 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.009, 0.012), inkMat);
+    line2.position.set(0, 0.002, -0.01);
+    const line3 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.009, 0.012), inkMat);
+    line3.position.set(-0.02, 0.002, 0.04);
+    const hitPad = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.18, 0.36),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    pageGroup.add(sheet, line1, line2, line3, hitPad);
+
+    const noteObj = { id: noteId, group: pageGroup, sheetMat: paperMat };
+    this.loreNotes.push(noteObj);
+    this.interactables.push({
+      type: 'note',
+      noteId,
+      noteObj,
+      meshes: [sheet, hitPad]
+    });
+    return noteObj;
+  }
+
+  placeOutdoorLoreNotes(environment) {
+    if (!environment) return;
+    const spots = [
+      ['note_car', 22.8, 21.2, 0.6],
+      ['note_camp', -25.6, -20.2, -0.4],
+      ['note_shack', 24.4, -24.8, 0.25]
+    ];
+    for (const [id, x, z, rot] of spots) {
+      const y = environment.getTerrainHeight(x, z) + 0.04;
+      this.createLoreNoteMesh(id, x, y, z, rot);
     }
   }
 }

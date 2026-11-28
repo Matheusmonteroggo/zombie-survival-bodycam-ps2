@@ -1,0 +1,9 @@
+node_modules
+.git
+.gitignore
+tests
+*.log
+*.zip
+fly.toml
+README.md
+prompt inicial e gdd.txt

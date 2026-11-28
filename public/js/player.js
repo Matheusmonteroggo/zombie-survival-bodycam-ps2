@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js?v=0.3.0';
-import { clamp, lerp } from './utils.js?v=0.3.0';
-import { ITEMS, createItemMesh3D, createFirstPersonHandMesh, createLeftHandMesh } from './items.js?v=0.3.0';
+import { CONFIG } from './config.js';
+import { clamp, lerp } from './utils.js';
+import { ITEMS, createItemMesh3D, createFirstPersonHandMesh, createLeftHandMesh } from './items.js';
 
 const ANIM_DURATIONS = {
   equip: 0.24,
@@ -26,7 +26,8 @@ const ANIM_DURATIONS = {
   shotgun_reload: 2.10,
   rifle_fire: 0.98,
   rifle_reload: 2.20,
-  trap_place: 0.62
+  trap_place: 0.62,
+  shove: 0.36
 };
 
 export class PlayerController {
@@ -46,12 +47,23 @@ export class PlayerController {
     this.roll = 0;
 
     this.health = CONFIG.PLAYER_HEALTH;
+    this.maxHealth = CONFIG.PLAYER_HEALTH;
     this.stamina = CONFIG.PLAYER_STAMINA;
+    this.maxStamina = CONFIG.PLAYER_STAMINA;
     this.hunger = CONFIG.PLAYER_HUNGER;
     this.thirst = CONFIG.PLAYER_THIRST;
     this.flashlightBattery = CONFIG.PLAYER_BATTERY;
     this.adrenalineTimer = 0;
     this.isOverweight = false;
+    this.perkModifiers = null;
+
+    // Etapa 6: Visao Noturna IR da Bodycam [N], Empurrao Tatico [V] e Inercia Corporal
+    this.nightVisionOn = false;
+    this.irLight = null;
+    this.shoveCooldown = 0;
+    this.yawVel = 0;
+    this.pitchVel = 0;
+    this.breathPhase = 0;
 
     // Etapa 3: sangramento, dano, invulnerabilidade curta, shake e morte
     this.isBleeding = false;
@@ -166,6 +178,68 @@ export class PlayerController {
     this.scene.add(this.flashlight);
     this.scene.add(this.flashlightTarget);
     this.flashlight.target = this.flashlightTarget;
+
+    // Emissor IR invisivel a olho nu (ilumina a cena 3D quando a Visao Noturna IR [N] esta ativa!)
+    this.irLight = new THREE.PointLight(0xaaffbe, 0, 22, 1.35);
+    this.scene.add(this.irLight);
+  }
+
+  setNightVision(state) {
+    if (state && this.flashlightBattery <= 0.4) {
+      this.nightVisionOn = false;
+      if (this.irLight) this.irLight.intensity = 0;
+      return false;
+    }
+    this.nightVisionOn = Boolean(state);
+    if (this.irLight) {
+      this.irLight.intensity = this.nightVisionOn ? 2.45 : 0;
+    }
+    if (this.onNightVisionToggled) {
+      this.onNightVisionToggled(this.nightVisionOn);
+    }
+    return this.nightVisionOn;
+  }
+
+  toggleNightVision() {
+    return this.setNightVision(!this.nightVisionOn);
+  }
+
+  triggerShove() {
+    if (this.isDead || this.shoveCooldown > 0) return false;
+    const cost = Math.round(12 * (this.perkModifiers?.staminaCostMult || 1.0));
+    if (this.stamina < 6 && this.adrenalineTimer <= 0) return false;
+    if (this.adrenalineTimer <= 0) {
+      this.stamina = Math.max(0, this.stamina - cost);
+    }
+    this.shoveCooldown = 0.85;
+    this.playActionAnimation('shove');
+    if (this.onShove) {
+      const origin = this.position.clone();
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      forward.y = 0;
+      if (forward.lengthSq() < 0.001) forward.set(0, 0, -1);
+      else forward.normalize();
+      this.onShove(origin, forward, this.perkModifiers?.shoveForceMult || 1.0);
+    }
+    return true;
+  }
+
+  applyProgressionStats(mods, healBonus = false) {
+    this.perkModifiers = mods || null;
+    const prevMaxHp = this.maxHealth || CONFIG.PLAYER_HEALTH;
+    const prevMaxSt = this.maxStamina || CONFIG.PLAYER_STAMINA;
+    this.maxHealth = mods?.maxHealth || CONFIG.PLAYER_HEALTH;
+    this.maxStamina = mods?.maxStamina || CONFIG.PLAYER_STAMINA;
+    if (healBonus && this.maxHealth > prevMaxHp) {
+      this.health = Math.min(this.maxHealth, this.health + (this.maxHealth - prevMaxHp));
+    } else {
+      this.health = Math.min(this.maxHealth, this.health);
+    }
+    if (this.maxStamina > prevMaxSt) {
+      this.stamina = Math.min(this.maxStamina, this.stamina + (this.maxStamina - prevMaxSt));
+    } else {
+      this.stamina = Math.min(this.maxStamina, this.stamina);
+    }
   }
 
   setupViewmodel() {
@@ -294,6 +368,26 @@ export class PlayerController {
       mesh.rotation.set(-0.24, 0.58, 0.16);
       mesh.scale.setScalar(0.88);
       hand.position.set(0.005, -0.09, 0.03);
+    } else if (itemId === 'nail_bat') {
+      mesh.position.set(-0.015, -0.04, -0.015);
+      mesh.rotation.set(-0.22, 0.50, 0.15);
+      mesh.scale.setScalar(0.92);
+      hand.position.set(0.005, -0.085, 0.03);
+    } else if (itemId === 'machete') {
+      mesh.position.set(-0.015, -0.015, -0.015);
+      mesh.rotation.set(-0.28, 0.44, 0.16);
+      mesh.scale.setScalar(0.96);
+      hand.position.set(0.005, -0.075, 0.03);
+    } else if (itemId === 'molotov' || itemId === 'frag_grenade') {
+      mesh.position.set(-0.012, 0.015, -0.01);
+      mesh.rotation.set(0.14, 0.35, -0.10);
+      mesh.scale.setScalar(1.02);
+      hand.position.set(0.01, -0.045, 0.045);
+    } else if (itemId === 'fuel_can') {
+      mesh.position.set(-0.03, -0.06, -0.02);
+      mesh.rotation.set(0.16, 0.42, -0.08);
+      mesh.scale.setScalar(0.76);
+      hand.position.set(0.01, -0.02, 0.05);
     } else if (itemId === 'plank') {
       mesh.position.set(-0.02, 0.01, -0.04);
       mesh.rotation.set(0.55, 0.42, -0.28);
@@ -412,8 +506,10 @@ export class PlayerController {
       case 'fire_axe':
         return 'axe_cleave';
       case 'crowbar':
+      case 'nail_bat':
         return 'crowbar_swing';
       case 'combat_knife':
+      case 'machete':
         return 'knife_slash';
       default:
         return 'punch';
@@ -433,10 +529,10 @@ export class PlayerController {
   applyConsumableEffects(effects, itemId = null) {
     if (!effects) return;
     if (effects.health) {
-      this.health = clamp(this.health + effects.health, 0, CONFIG.PLAYER_HEALTH);
+      this.health = clamp(this.health + effects.health, 0, this.maxHealth);
     }
     if (effects.stamina) {
-      this.stamina = clamp(this.stamina + effects.stamina, 0, CONFIG.PLAYER_STAMINA);
+      this.stamina = clamp(this.stamina + effects.stamina, 0, this.maxStamina);
     }
     if (effects.hunger) {
       this.hunger = clamp(this.hunger + effects.hunger, 0, CONFIG.PLAYER_HUNGER);
@@ -509,12 +605,15 @@ export class PlayerController {
     this.yaw = Math.PI;
     this.pitch = -0.04;
     this.roll = 0;
-    this.health = CONFIG.PLAYER_HEALTH;
-    this.stamina = CONFIG.PLAYER_STAMINA;
+    this.yawVel = 0;
+    this.pitchVel = 0;
+    this.health = this.maxHealth || CONFIG.PLAYER_HEALTH;
+    this.stamina = this.maxStamina || CONFIG.PLAYER_STAMINA;
     this.hunger = CONFIG.PLAYER_HUNGER;
     this.thirst = CONFIG.PLAYER_THIRST;
     this.flashlightBattery = CONFIG.PLAYER_BATTERY;
     this.adrenalineTimer = 0;
+    this.shoveCooldown = 0;
     this.isBleeding = false;
     this.isDead = false;
     this.deathAnimProgress = 0;
@@ -533,6 +632,7 @@ export class PlayerController {
     this.animState.type = null;
     this.animState.retainItemId = null;
     this.setFlashlight(false);
+    this.setNightVision(false);
     this.syncCamera(0);
   }
 
@@ -614,12 +714,21 @@ export class PlayerController {
       if (!this.isPointerLocked && !this.isMouseDragging) return;
 
       const sens = 0.0021 * (this.settings.mouseSensitivity || 1.0);
-      this.yaw -= e.movementX * sens;
-      this.pitch = clamp(this.pitch - e.movementY * sens, -1.44, 1.44);
+      const dyaw = -e.movementX * sens;
+      const dpitch = -e.movementY * sens;
+      this.yaw += dyaw;
+      this.pitch = clamp(this.pitch + dpitch, -1.44, 1.44);
+      this.yawVel = clamp(this.yawVel + dyaw * 6.5, -0.28, 0.28);
+      this.pitchVel = clamp(this.pitchVel + dpitch * 5.0, -0.22, 0.22);
     });
 
     window.addEventListener('keydown', (e) => {
-      if (!this.enabled || this.inventoryOpen || this.isDead || (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName))) return;
+      if (!this.enabled || this.isDead || (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName))) return;
+      if (e.code === 'KeyK' && !e.repeat) {
+        if (this.onToggleSkillsModal) this.onToggleSkillsModal();
+        return;
+      }
+      if (this.inventoryOpen) return;
       this.keys.add(e.code);
 
       if (e.code >= 'Digit1' && e.code <= 'Digit6' && !e.repeat) {
@@ -627,6 +736,10 @@ export class PlayerController {
         if (this.onSelectHotbar) this.onSelectHotbar(idx);
       } else if (e.code === 'KeyF' && !e.repeat) {
         this.toggleFlashlight();
+      } else if (e.code === 'KeyN' && !e.repeat) {
+        this.toggleNightVision();
+      } else if (e.code === 'KeyV' && !e.repeat) {
+        this.triggerShove();
       } else if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) {
         this.wantsCrouch = e.code === 'KeyC' ? !this.wantsCrouch : true;
       } else if (e.code === 'KeyQ' && !e.repeat) {
@@ -691,6 +804,12 @@ export class PlayerController {
     // 2. Arma de fogo selecionada: dispara via CombatSystem
     if (def && def.type === 'ranged' && this.onPrimaryCombatAction) {
       this.onPrimaryCombatAction('ranged', fromAutoHold);
+      return;
+    }
+
+    // 2b. Arremessavel selecionado (Molotov / Granada): arremessa!
+    if (!fromAutoHold && def && def.type === 'throwable' && this.onPrimaryCombatAction) {
+      this.onPrimaryCombatAction('throwable', false);
       return;
     }
 
@@ -822,6 +941,12 @@ export class PlayerController {
       this.onLampToggle(f.lamp);
     } else if (f.type === 'bed' && this.onBedInteract) {
       this.onBedInteract();
+    } else if (f.type === 'generator' && this.onGeneratorInteract) {
+      this.onGeneratorInteract(f.generator);
+    } else if (f.type === 'radio' && this.onRadioInteract) {
+      this.onRadioInteract(f.radio);
+    } else if (f.type === 'note' && this.onNoteInteract) {
+      this.onNoteInteract(f.noteId, f.noteObj);
     } else if (f.type === 'container' && f.container.searched && this.onContainerSearch) {
       this.onContainerSearch(f.container);
     }
@@ -843,6 +968,10 @@ export class PlayerController {
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 1.85);
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 3.2);
+    if (this.shoveCooldown > 0) this.shoveCooldown = Math.max(0, this.shoveCooldown - dt);
+    this.yawVel = lerp(this.yawVel, 0, clamp(dt * 9.5, 0, 1));
+    this.pitchVel = lerp(this.pitchVel, 0, clamp(dt * 9.5, 0, 1));
+    this.breathPhase += dt * (this.health < this.maxHealth * 0.35 ? 3.8 : 1.55);
 
     // Colapso da camera ao morrer
     if (this.isDead) {
@@ -882,8 +1011,12 @@ export class PlayerController {
       this.adrenalineTimer = Math.max(0, this.adrenalineTimer - dt);
     }
 
+    const battDrainMult = this.perkModifiers?.batteryDrainMult || 1.0;
     if (this.flashlightOn) {
-      this.flashlightBattery = Math.max(0, this.flashlightBattery - CONFIG.BATTERY_DRAIN_RATE * dt);
+      this.flashlightBattery = Math.max(
+        0,
+        this.flashlightBattery - CONFIG.BATTERY_DRAIN_RATE * battDrainMult * dt
+      );
       if (this.flashlightBattery <= 0) {
         this.setFlashlight(false);
       } else if (this.flashlightBattery < 14) {
@@ -891,6 +1024,15 @@ export class PlayerController {
         this.flashlight.intensity = lowDip;
       } else {
         this.flashlight.intensity = 4.4;
+      }
+    }
+    if (this.nightVisionOn) {
+      this.flashlightBattery = Math.max(
+        0,
+        this.flashlightBattery - CONFIG.BATTERY_DRAIN_RATE * 0.82 * battDrainMult * dt
+      );
+      if (this.flashlightBattery <= 0) {
+        this.setNightVision(false);
       }
     }
 
@@ -937,10 +1079,11 @@ export class PlayerController {
     const weightDrainMult = this.isOverweight ? 1.35 : 1.0;
 
     if (this.isSprinting && this.adrenalineTimer <= 0) {
-      this.stamina = Math.max(0, this.stamina - CONFIG.STAMINA_DRAIN_RATE * weightDrainMult * dt);
+      const drainMult = (this.perkModifiers?.staminaCostMult || 1.0) * weightDrainMult;
+      this.stamina = Math.max(0, this.stamina - CONFIG.STAMINA_DRAIN_RATE * drainMult * dt);
     } else {
       const regenBoost = this.adrenalineTimer > 0 ? 2.2 : wellFedMult;
-      this.stamina = Math.min(CONFIG.PLAYER_STAMINA, this.stamina + CONFIG.STAMINA_REGEN_RATE * regenBoost * dt);
+      this.stamina = Math.min(this.maxStamina, this.stamina + CONFIG.STAMINA_REGEN_RATE * regenBoost * dt);
     }
 
     let speed = CONFIG.PLAYER_SPEED;
@@ -949,6 +1092,7 @@ export class PlayerController {
 
     if (this.isOverweight) speed *= 0.82;
     if (this.adrenalineTimer > 0) speed *= 1.14;
+    if (this.perkModifiers?.moveSpeedMult) speed *= this.perkModifiers.moveSpeedMult;
 
     const prevX = this.position.x;
     const prevZ = this.position.z;
@@ -1031,13 +1175,15 @@ export class PlayerController {
       this.footstepNoiseTimer -= dt;
       if (this.footstepNoiseTimer <= 0) {
         this.footstepNoiseTimer = this.isSprinting ? 0.28 : 0.45;
-        const radius = this.isSprinting ? 14.5 : this.isCrouching ? 2.0 : 6.8;
+        const baseRad = this.isSprinting ? 14.5 : this.isCrouching ? 2.0 : 6.8;
+        const radius = baseRad * (this.perkModifiers?.noiseMult || 1.0);
         this.onEmitNoise(this.position, radius, 'footstep');
       }
     }
 
-    const targetRoll = moving ? -rightInput * 0.018 : 0;
-    this.roll = lerp(this.roll, targetRoll, clamp(dt * 8, 0, 1));
+    const bodyTilt = moving ? -rightInput * 0.026 : 0;
+    const turnRoll = clamp(this.yawVel * 0.22, -0.042, 0.042);
+    this.roll = lerp(this.roll, bodyTilt + turnRoll, clamp(dt * 8.5, 0, 1));
 
     if (stepDist > 0.001) {
       const bobFreq = this.isSprinting ? 13.5 : this.isCrouching ? 6.2 : 9.2;
@@ -1676,6 +1822,25 @@ export class PlayerController {
         break;
       }
 
+      case 'shove': {
+        // EMPURRAO TATICO [V]: braco esquerdo projeta-se forte para frente afastando zumbis!
+        const thrust = p < 0.34 ? smooth(0, 0.34, p) : 1 - smooth(0.34, 1.0, p);
+        pose.px = 0.08 * thrust;
+        pose.py = -0.06 * thrust;
+        pose.rz = -0.22 * thrust;
+        pose.camPitch = -0.032 * thrust;
+        pose.camRoll = -0.042 * thrust;
+
+        this.leftHandGroup.visible = thrust > 0.02;
+        this.leftHandGroup.position.set(
+          lerp(-0.34, -0.10, thrust),
+          lerp(-0.18, -0.02, thrust),
+          lerp(0.08, -0.34, thrust)
+        );
+        this.leftHandGroup.rotation.set(0.35 * thrust, 0.12, -0.18);
+        break;
+      }
+
       default:
         break;
     }
@@ -1699,15 +1864,20 @@ export class PlayerController {
 
   syncCamera(bobIntensity, dt = 0.016) {
     const useBob = this.settings.headBob !== false;
-    const bobY = useBob ? Math.sin(this.bobTimer) * 0.042 * bobIntensity : 0;
-    const bobX = useBob ? Math.cos(this.bobTimer * 0.5) * 0.024 * bobIntensity : 0;
+    // Fisica de camera peitoral (Bodycam harness): passada assimetrica + balanco lateral + respiracao pesada em HP baixo
+    const lowHpRatio = clamp(1 - this.health / Math.max(1, this.maxHealth * 0.4), 0, 1);
+    const breathY = useBob ? Math.sin(this.breathPhase) * (0.004 + lowHpRatio * 0.014) : 0;
+    const breathRoll = useBob ? Math.cos(this.breathPhase * 0.5) * (0.002 + lowHpRatio * 0.012) : 0;
+    const bobY = useBob ? (Math.sin(this.bobTimer) * 0.048 - Math.abs(Math.cos(this.bobTimer)) * 0.012) * bobIntensity + breathY : 0;
+    const bobX = useBob ? Math.cos(this.bobTimer * 0.5) * 0.028 * bobIntensity : 0;
+    const stepRoll = useBob ? Math.sin(this.bobTimer * 0.5) * 0.016 * bobIntensity : 0;
 
     const pose = this.evaluateFirstPersonPose(dt);
     this.animCameraPitch = lerp(this.animCameraPitch, pose.camPitch, clamp(dt * 18, 0, 1));
     this.animCameraRoll = lerp(this.animCameraRoll, pose.camRoll, clamp(dt * 18, 0, 1));
 
-    const shakeX = this.screenShake > 0.001 ? (Math.random() - 0.5) * 0.032 * this.screenShake : 0;
-    const shakeY = this.screenShake > 0.001 ? (Math.random() - 0.5) * 0.032 * this.screenShake : 0;
+    const shakeX = this.screenShake > 0.001 ? (Math.random() - 0.5) * 0.036 * this.screenShake : 0;
+    const shakeY = this.screenShake > 0.001 ? (Math.random() - 0.5) * 0.036 * this.screenShake : 0;
 
     let eyeY = this.position.y + (this.currentHeight - CONFIG.PLAYER_EYE_OFFSET) + bobY + shakeY;
     let deathRoll = 0;
@@ -1723,23 +1893,29 @@ export class PlayerController {
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.yaw;
     this.camera.rotation.x = clamp(this.pitch + this.animCameraPitch + deathPitch, -1.52, 1.52);
-    this.camera.rotation.z = this.roll + this.animCameraRoll + deathRoll;
+    this.camera.rotation.z = this.roll + stepRoll + breathRoll + this.animCameraRoll + deathRoll;
 
     if (this.holderGroup) {
       this.holderGroup.visible = !this.isDead;
+      const swayX = clamp(-this.yawVel * 0.09, -0.035, 0.035);
+      const swayY = clamp(this.pitchVel * 0.08, -0.03, 0.03);
       this.holderGroup.position.set(
-        pose.px + Math.cos(this.bobTimer * 0.5) * 0.01 * bobIntensity,
-        pose.py + Math.sin(this.bobTimer) * 0.012 * bobIntensity,
+        pose.px + swayX + Math.cos(this.bobTimer * 0.5) * 0.012 * bobIntensity,
+        pose.py + swayY + Math.sin(this.bobTimer) * 0.014 * bobIntensity,
         pose.pz
       );
-      this.holderGroup.rotation.set(pose.rx, pose.ry, pose.rz);
+      this.holderGroup.rotation.set(
+        pose.rx + swayY * 1.4,
+        pose.ry + swayX * 1.8,
+        pose.rz - swayX * 1.2
+      );
     }
 
     this.viewmodelAnchor.position.set(0.24, -0.22, -0.42);
     this.viewmodelAnchor.rotation.set(0, 0, 0);
 
     const camForward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
-    this.flashDir.lerp(camForward, clamp(dt * 14, 0, 1)).normalize();
+    this.flashDir.lerp(camForward, clamp(dt * 13, 0, 1)).normalize();
 
     this.flashlight.position.set(
       this.camera.position.x,
@@ -1747,5 +1923,8 @@ export class PlayerController {
       this.camera.position.z
     );
     this.flashlightTarget.position.copy(this.flashlight.position).addScaledVector(this.flashDir, 8);
+    if (this.irLight) {
+      this.irLight.position.copy(this.camera.position).addScaledVector(this.flashDir, 0.35);
+    }
   }
 }

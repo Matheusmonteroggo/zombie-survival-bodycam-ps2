@@ -99,8 +99,9 @@ const STORAGE_KEY = 'bodycam_ps2_survival_settings_v1';
 
 export const DEFAULT_SETTINGS = {
   preset: 'MEDIUM',
+  difficulty: 'SURVIVOR',
   mouseSensitivity: 1.0,
-  fov: 74,
+  fov: 76,
   headBob: true,
   bodycam: CONFIG.DEFAULT_BODYCAM,
   gore: CONFIG.DEFAULT_GORE,
@@ -132,13 +133,14 @@ export function saveSettings(settings) {
 
 export const I18N = {
   'pt-BR': {
-    title: 'NOITE NA MATA // BODYCAM PS2',
-    subtitle: 'ETAPA 5 — COOPERATIVO & SOBREVIVÊNCIA',
-    playSolo: 'JOGAR SOLO',
-    multiplayerBtn: 'MULTIPLAYER COOPERATIVO',
-    settingsBtn: 'CONFIGURAÇÕES',
-    controlsBtn: 'CONTROLES',
-    creditsBtn: 'CRÉDITOS',
+    title: 'NOITE NA MATA',
+    subtitle: 'BODYCAM SURVIVAL HORROR // EDIÇÃO COMPLETA',
+    playSolo: 'INICIAR SOBREVIVÊNCIA',
+    multiplayerBtn: 'COOPERATIVO ONLINE',
+    skillsJournalBtn: 'HABILIDADES & DIÁRIOS [K]',
+    settingsBtn: 'OPÇÕES DE SISTEMA',
+    controlsBtn: 'COMANDOS',
+    creditsBtn: 'ARQUIVO TÉCNICO',
     resumeBtn: 'CONTINUAR PARTIDA',
     skipDayBtn: 'PULAR PARA A NOITE [T]',
     backToMenuBtn: 'SAIR PARA O MENU',
@@ -262,13 +264,14 @@ export const I18N = {
     retryRunBtn: 'TENTAR NOVAMENTE'
   },
   en: {
-    title: 'WOODS NIGHT // BODYCAM PS2',
-    subtitle: 'STAGE 5 — CO-OP & SURVIVAL',
-    playSolo: 'PLAY SOLO',
-    multiplayerBtn: 'CO-OP MULTIPLAYER',
-    settingsBtn: 'SETTINGS',
+    title: 'WOODS NIGHT',
+    subtitle: 'BODYCAM SURVIVAL HORROR // COMPLETE EDITION',
+    playSolo: 'START SURVIVAL',
+    multiplayerBtn: 'ONLINE CO-OP',
+    skillsJournalBtn: 'SKILLS & JOURNALS [K]',
+    settingsBtn: 'SYSTEM OPTIONS',
     controlsBtn: 'CONTROLS',
-    creditsBtn: 'CREDITS',
+    creditsBtn: 'TECH ARCHIVE',
     resumeBtn: 'RESUME GAME',
     skipDayBtn: 'SKIP TO NIGHT [T]',
     backToMenuBtn: 'EXIT TO MENU',

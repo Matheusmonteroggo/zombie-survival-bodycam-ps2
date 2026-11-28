@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js?v=0.3.0';
-import { clamp, lerp, jitterGeometry, applyBoxWorldUVs } from './utils.js?v=0.3.0';
+import { CONFIG } from './config.js';
+import { clamp, lerp, jitterGeometry, applyBoxWorldUVs } from './utils.js';
 
 function createCrossedGrassGeometry() {
   const p1 = new THREE.PlaneGeometry(0.50, 0.44);
@@ -71,9 +71,19 @@ export class ForestEnvironment {
     this.daylightFactor = 1.0;
     this.onDawnCallback = null;
 
+    // Eventos Dinamicos do GDD 7.14 (Tempestade, Lua de Sangue, Apagao, Queda de Suprimentos)
+    this.activeEvent = null; // 'STORM' | 'BLOOD_MOON' | 'BLACKOUT' | null
+    this.eventTimer = 0;
+    this.nextEventCooldown = 78;
+    this.lightningFlash = 0;
+    this.lightningTimer = 9;
+    this.onDynamicEvent = null;
+    this.onLightning = null;
+
     this.collision.terrainHeightFn = (x, z) => this.getTerrainHeight(x, z);
 
     this.setupAtmosphereAndLights();
+    this.setupRainSystem();
     this.buildTerrain();
     this.buildTrails();
     this.buildPOIs();
@@ -184,6 +194,66 @@ export class ForestEnvironment {
     });
     this.stars = new THREE.Points(starGeom, this.starMat);
     this.skyGroup.add(this.stars);
+  }
+
+  setupRainSystem() {
+    const dropCount = 340;
+    const positions = new Float32Array(dropCount * 6);
+    this.rainSeeds = new Float32Array(dropCount * 3);
+    for (let i = 0; i < dropCount; i++) {
+      const rx = (this.rng.next() - 0.5) * 32;
+      const ry = this.rng.next() * 14;
+      const rz = (this.rng.next() - 0.5) * 32;
+      this.rainSeeds[i * 3] = rx;
+      this.rainSeeds[i * 3 + 1] = ry;
+      this.rainSeeds[i * 3 + 2] = rz;
+      positions[i * 6] = rx;
+      positions[i * 6 + 1] = ry;
+      positions[i * 6 + 2] = rz;
+      positions[i * 6 + 3] = rx - 0.08;
+      positions[i * 6 + 4] = ry - 0.62;
+      positions[i * 6 + 5] = rz - 0.05;
+    }
+    const rainGeom = new THREE.BufferGeometry();
+    rainGeom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    this.rainMat = new THREE.LineBasicMaterial({
+      color: 0x9bbbd4,
+      transparent: true,
+      opacity: 0.42
+    });
+    this.rainLines = new THREE.LineSegments(rainGeom, this.rainMat);
+    this.rainLines.visible = false;
+    this.rainLines.frustumCulled = false;
+    this.scene.add(this.rainLines);
+  }
+
+  triggerDynamicEvent(kind, durationSec = 55) {
+    this.activeEvent = kind;
+    this.eventTimer = durationSec;
+    if (kind === 'STORM') {
+      this.lightningTimer = 3.5;
+    }
+    if (this.onDynamicEvent) {
+      this.onDynamicEvent(kind, true);
+    }
+  }
+
+  clearDynamicEvent() {
+    if (!this.activeEvent) return;
+    const prev = this.activeEvent;
+    this.activeEvent = null;
+    this.eventTimer = 0;
+    if (this.rainLines) this.rainLines.visible = false;
+    if (this.onDynamicEvent) {
+      this.onDynamicEvent(prev, false);
+    }
+  }
+
+  getRadioForecastKey() {
+    if (this.activeEvent) return this.activeEvent;
+    if (this.phase === 'DAY') return 'NIGHTFALL_SOON';
+    const roll = (this.dayNumber + Math.floor(this.phaseElapsed / 90)) % 3;
+    return ['STORM', 'BLACKOUT', 'BLOOD_MOON'][roll];
   }
 
   buildTerrain() {
@@ -647,7 +717,9 @@ export class ForestEnvironment {
       remaining,
       periodKey,
       isNight: this.phase === 'NIGHT',
-      daylightFactor: this.daylightFactor
+      daylightFactor: this.daylightFactor,
+      activeEvent: this.activeEvent,
+      eventRemaining: this.eventTimer
     };
   }
 
@@ -655,10 +727,16 @@ export class ForestEnvironment {
     this.phaseElapsed += dt;
     this.totalSurvivedSeconds += dt;
 
+    if (this.lightningFlash > 0) {
+      this.lightningFlash = Math.max(0, this.lightningFlash - dt * 3.8);
+    }
+
     if (this.phase === 'DAY' && this.phaseElapsed >= CONFIG.DAY_DURATION) {
       this.phase = 'NIGHT';
       this.phaseElapsed = 0;
+      this.nextEventCooldown = 72;
     } else if (this.phase === 'NIGHT' && this.phaseElapsed >= CONFIG.NIGHT_DURATION) {
+      this.clearDynamicEvent();
       this.nightsCompleted += 1;
       this.phaseElapsed = CONFIG.NIGHT_DURATION;
       if (this.onDawnCallback) {
@@ -667,6 +745,69 @@ export class ForestEnvironment {
           nightsCompleted: this.nightsCompleted,
           totalSurvivedSeconds: this.totalSurvivedSeconds
         });
+      }
+    }
+
+    // Agenda eventos dinamicos noturnos (Tempestade, Apagao, Lua de Sangue, Queda de Suprimentos)
+    if (this.phase === 'NIGHT') {
+      if (this.activeEvent) {
+        this.eventTimer -= dt;
+        if (this.activeEvent === 'STORM') {
+          this.lightningTimer -= dt;
+          if (this.lightningTimer <= 0) {
+            this.lightningTimer = 7.5 + this.rng.next() * 11.0;
+            this.lightningFlash = 1.0;
+            if (this.onLightning) this.onLightning();
+          }
+        }
+        if (this.eventTimer <= 0) {
+          this.clearDynamicEvent();
+          this.nextEventCooldown = 75 + this.rng.next() * 45;
+        }
+      } else {
+        this.nextEventCooldown -= dt;
+        if (this.nextEventCooldown <= 0 && this.phaseElapsed > 45 && this.phaseElapsed < CONFIG.NIGHT_DURATION - 50) {
+          const pool = this.dayNumber >= 2
+            ? ['STORM', 'BLACKOUT', 'BLOOD_MOON', 'SUPPLY_DROP']
+            : ['STORM', 'BLACKOUT', 'SUPPLY_DROP', 'BLOOD_MOON'];
+          const pick = pool[Math.floor(this.rng.next() * pool.length)];
+          if (pick === 'SUPPLY_DROP') {
+            this.nextEventCooldown = 95;
+            if (this.onDynamicEvent) this.onDynamicEvent('SUPPLY_DROP', true);
+          } else {
+            const dur = pick === 'BLACKOUT' ? 44 : 62;
+            this.triggerDynamicEvent(pick, dur);
+          }
+        }
+      }
+    } else if (this.activeEvent) {
+      this.clearDynamicEvent();
+    }
+
+    // Atualiza chuva 3D ao redor do jogador (nao chove dentro da cabana!)
+    if (this.rainLines) {
+      const insideCabin = Math.abs(playerPosition.x) < 5.8 && Math.abs(playerPosition.z) < 4.8 && playerPosition.y < 3.6;
+      const showRain = this.activeEvent === 'STORM' && !insideCabin;
+      this.rainLines.visible = showRain;
+      if (showRain) {
+        this.rainLines.position.set(playerPosition.x, playerPosition.y - 1.5, playerPosition.z);
+        const attr = this.rainLines.geometry.attributes.position;
+        const arr = attr.array;
+        const count = this.rainSeeds.length / 3;
+        for (let i = 0; i < count; i++) {
+          let ry = this.rainSeeds[i * 3 + 1] - dt * 16.5;
+          if (ry < 0) ry += 14.0;
+          this.rainSeeds[i * 3 + 1] = ry;
+          const rx = this.rainSeeds[i * 3];
+          const rz = this.rainSeeds[i * 3 + 2];
+          arr[i * 6] = rx;
+          arr[i * 6 + 1] = ry;
+          arr[i * 6 + 2] = rz;
+          arr[i * 6 + 3] = rx - 0.10;
+          arr[i * 6 + 4] = ry - 0.68;
+          arr[i * 6 + 5] = rz - 0.06;
+        }
+        attr.needsUpdate = true;
       }
     }
 
@@ -781,6 +922,32 @@ export class ForestEnvironment {
         this.ambientLight.intensity = 0.28;
         baseFogDensity = lerp(0.025, 0.029, Math.sin(p * Math.PI));
         this.daylightFactor = 0.04;
+
+        // Modificadores visuais de Lua de Sangue, Tempestade e Relampago
+        if (this.activeEvent === 'BLOOD_MOON') {
+          this.skyColor.setHex(0x2d0d12);
+          this.fogColor.setHex(0x2a0c10);
+          this.moonDisc.material.color.setHex(0xff5247);
+          this.sunMoonLight.color.setHex(0xd94e45);
+          this.sunMoonLight.intensity = 0.92;
+          baseFogDensity = 0.030;
+        } else {
+          this.moonDisc.material.color.setHex(0xe3eef8);
+        }
+
+        if (this.activeEvent === 'STORM') {
+          this.skyColor.setHex(0x101822);
+          this.fogColor.setHex(0x131d28);
+          baseFogDensity = 0.036;
+          this.sunMoonLight.intensity = 0.52;
+        }
+
+        if (this.lightningFlash > 0.01) {
+          this.skyColor.lerp(new THREE.Color(0xcbdff5), this.lightningFlash * 0.75);
+          this.fogColor.lerp(new THREE.Color(0x9fb8d4), this.lightningFlash * 0.6);
+          this.sunMoonLight.intensity += this.lightningFlash * 3.2;
+          this.ambientLight.intensity += this.lightningFlash * 0.9;
+        }
       }
     }
 

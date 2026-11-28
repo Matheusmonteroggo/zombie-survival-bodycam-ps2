@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { applyBoxWorldUVs } from './utils.js?v=0.3.0';
+import { applyBoxWorldUVs } from './utils.js';
 
 export const RARITY_TIERS = {
   COMMON: {
@@ -443,16 +443,93 @@ export const ITEMS = {
     weight: 1.8,
     maxStack: 4,
     equippable: true
+  },
+  nail_bat: {
+    id: 'nail_bat',
+    namePt: 'Taco com Pregos',
+    nameEn: 'Spiked Baseball Bat',
+    descPt: 'Taco de madeira maciça atravessado por pregos tortos: ótimo atordoamento e sangramento (48 dano).',
+    descEn: 'Hardwood bat studded with bent iron nails: heavy stagger and bleeding (48 dmg).',
+    category: 'melee',
+    rarity: 'UNCOMMON',
+    weight: 1.9,
+    maxStack: 1,
+    maxDurability: 115,
+    barricadeDamage: 28,
+    zombieDamage: 48,
+    reach: 2.32,
+    swingCooldown: 0.52,
+    staminaCost: 10,
+    equippable: true
+  },
+  machete: {
+    id: 'machete',
+    namePt: 'Facão de Mato',
+    nameEn: 'Jungle Machete',
+    descPt: 'Lâmina pesada de aço carbono: cortes velozes letais capazes de amputar membros (64 dano).',
+    descEn: 'Heavy carbon-steel blade: fast lethal slashes capable of severing limbs (64 dmg).',
+    category: 'melee',
+    rarity: 'RARE',
+    weight: 1.25,
+    maxStack: 1,
+    maxDurability: 125,
+    barricadeDamage: 34,
+    zombieDamage: 64,
+    canSeverLimb: true,
+    reach: 2.22,
+    swingCooldown: 0.43,
+    staminaCost: 9,
+    equippable: true
+  },
+  molotov: {
+    id: 'molotov',
+    namePt: 'Coquetel Molotov',
+    nameEn: 'Molotov Cocktail',
+    descPt: 'Garrafa incendiária artesanal: Clique Esquerdo arremessa e cria área de chamas intensas por 7.5s!',
+    descEn: 'Improvised incendiary bottle: Left-Click throws and ignites a roaring fire zone for 7.5s!',
+    category: 'throwable',
+    throwKind: 'molotov',
+    rarity: 'RARE',
+    weight: 0.75,
+    maxStack: 4,
+    equippable: true
+  },
+  frag_grenade: {
+    id: 'frag_grenade',
+    namePt: 'Granada M67 Frag',
+    nameEn: 'M67 Frag Grenade',
+    descPt: 'Granada militar de fragmentação: Clique Esquerdo arremessa (detona em 2.1s com 190 dano em área!).',
+    descEn: 'Military fragmentation grenade: Left-Click throws (detonates in 2.1s dealing 190 AoE dmg!).',
+    category: 'throwable',
+    throwKind: 'grenade',
+    rarity: 'EPIC',
+    weight: 0.55,
+    maxStack: 4,
+    equippable: true
+  },
+  fuel_can: {
+    id: 'fuel_can',
+    namePt: 'Galão de Gasolina',
+    nameEn: 'Gasoline Jerrycan',
+    descPt: 'Combustível inflamável (+65% tanque): interaja com [E] no Gerador da Cabana para abastecer os holofotes.',
+    descEn: 'Flammable fuel (+65% tank): press [E] at the Cabin Generator to power perimeter floodlights.',
+    category: 'utility',
+    rarity: 'UNCOMMON',
+    weight: 2.0,
+    maxStack: 2,
+    equippable: true
   }
 };
 
-// Normaliza def.type em todos os 26 itens para leitura uniforme entre Combate, Animacoes e Inventario
+// Normaliza def.type em todos os itens para leitura uniforme entre Combate, Animacoes e Inventario
 for (const itemKey of Object.keys(ITEMS)) {
   const d = ITEMS[itemKey];
   if (d.magSize) {
     d.type = 'ranged';
   } else if (d.category === 'trap') {
     d.type = 'trap';
+  } else if (d.category === 'throwable') {
+    d.type = 'throwable';
   } else if (d.category === 'consumable') {
     d.type = 'consumable';
   } else if (d.category === 'tool') {
@@ -1689,6 +1766,108 @@ export function createItemMesh3D(itemId, textures) {
       break;
     }
 
+    case 'nail_bat': {
+      // TACO DE BEISEBOL COM PREGOS ATRAVESSADOS
+      const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.018, 8), m.darkWood);
+      knob.position.y = -0.28;
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.015, 0.18, 8), m.polymerDark);
+      grip.position.y = -0.18;
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.017, 0.42, 8), m.wood);
+      barrel.position.y = 0.11;
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6).scale(1, 0.45, 1), m.wood);
+      cap.position.y = 0.32;
+      group.add(knob, grip, barrel, cap);
+
+      for (const [ny, angY, tilt] of [
+        [0.14, 0.2, 1.45],
+        [0.19, 1.8, -1.35],
+        [0.23, 3.1, 1.52],
+        [0.27, 4.5, -1.42],
+        [0.16, 5.2, 1.38]
+      ]) {
+        const nail = new THREE.Group();
+        const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.0018, 0.095, 5), m.chromeSteel);
+        const hd = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.004, 6), m.steel);
+        hd.position.y = 0.047;
+        nail.add(sh, hd);
+        nail.position.y = ny;
+        nail.rotation.set(0, angY, tilt);
+        group.add(nail);
+      }
+      break;
+    }
+
+    case 'machete': {
+      // FACAO PESADO DE MATO (lamina larga chanfrada em -Z)
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.135, 0.036), m.darkWood);
+      grip.position.set(0, -0.16, 0.006);
+      grip.rotation.x = 0.12;
+      const bolster = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.022, 0.046), m.goldBrass);
+      bolster.position.set(0, -0.088, 0.002);
+      const spine = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.36, 0.034), m.gunMetal);
+      spine.position.set(0, 0.10, 0.010);
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.35, 0.028), m.chromeSteel);
+      edge.position.set(0, 0.10, -0.016);
+      const bellyTip = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.085, 4), m.chromeSteel);
+      bellyTip.rotation.y = Math.PI * 0.25;
+      bellyTip.position.set(0, 0.315, -0.004);
+      group.add(grip, bolster, spine, edge, bellyTip);
+      break;
+    }
+
+    case 'molotov': {
+      // GARRAFA AMBAR INCENDIARIA COM PANO ENCHARCADO E CHAMA VIVA
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.046, 0.145, 9), m.amberBottle);
+      body.position.y = -0.025;
+      const fuelInside = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.040, 0.095, 8), m.syringeFluid);
+      fuelInside.position.y = -0.042;
+      const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.044, 0.046, 9), m.amberBottle);
+      shoulder.position.y = 0.070;
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.048, 8), m.amberBottle);
+      neck.position.y = 0.114;
+      const rag = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.055, 0.024), m.whiteClean);
+      rag.position.set(0.012, 0.145, -0.008);
+      rag.rotation.z = -0.45;
+      const flame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.018, 0.048, 5),
+        new THREE.MeshBasicMaterial({ color: 0xff9a2e })
+      );
+      flame.position.set(0.022, 0.178, -0.010);
+      group.add(body, fuelInside, shoulder, neck, rag, flame);
+      break;
+    }
+
+    case 'frag_grenade': {
+      // GRANADA MILITAR M67 VERDE-OLIVA COM ALAVANCA E ARGOLA DO PINO
+      const shell = new THREE.Mesh(new THREE.DodecahedronGeometry(0.052, 1), m.oliveTac);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.053, 0.053, 0.012, 10), m.goldBrass);
+      const fuseNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.028, 8), m.steel);
+      fuseNeck.position.y = 0.058;
+      const spoon = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.078, 0.022), m.gunMetal);
+      spoon.position.set(0.032, 0.028, 0);
+      spoon.rotation.z = 0.24;
+      const pinRing = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.003, 5, 10), m.chromeSteel);
+      pinRing.position.set(-0.026, 0.064, 0);
+      group.add(shell, band, fuseNeck, spoon, pinRing);
+      break;
+    }
+
+    case 'fuel_can': {
+      // GALAO DE GASOLINA VERMELHO JERRYCAN
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.25, 0.22), m.redPaint);
+      const crossX1 = new THREE.Mesh(new THREE.BoxGeometry(0.166, 0.018, 0.15), m.polymerDark);
+      crossX1.rotation.x = 0.65;
+      const crossX2 = crossX1.clone();
+      crossX2.rotation.x = -0.65;
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.024, 0.14), m.redPaint);
+      handle.position.set(0, 0.145, 0.02);
+      const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.065, 8), m.goldBrass);
+      spout.position.set(0, 0.148, -0.075);
+      spout.rotation.x = -0.45;
+      group.add(body, crossX1, crossX2, handle, spout);
+      break;
+    }
+
     default: {
       const fallback = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), m.wood);
       group.add(fallback);
@@ -1930,6 +2109,39 @@ export function generateItemIcons() {
         px(14, 5, 4, 3, '#c2362d');
         px(22, 10, 3, 13, '#b88d5e');
         px(22, 7, 3, 3, '#c2362d');
+        break;
+      case 'nail_bat':
+        px(13, 4, 6, 17, '#c29664');
+        px(14, 21, 4, 8, '#282c30');
+        px(13, 28, 6, 2, '#7d5a36');
+        px(9, 7, 14, 2, '#dce4ea');
+        px(10, 12, 12, 2, '#cad4da');
+        break;
+      case 'machete':
+        px(13, 3, 6, 19, '#dde6ec');
+        px(16, 4, 3, 18, '#5a6269');
+        px(12, 22, 8, 2, '#dfb144');
+        px(13, 24, 5, 7, '#5e3d26');
+        break;
+      case 'molotov':
+        px(10, 12, 12, 16, '#c97626');
+        px(12, 16, 8, 10, '#f5b938');
+        px(13, 8, 6, 4, '#c97626');
+        px(14, 5, 5, 4, '#eceae2');
+        px(17, 2, 4, 4, '#ff8e26');
+        break;
+      case 'frag_grenade':
+        px(9, 9, 14, 18, '#4b573e');
+        px(9, 17, 14, 2, '#dfb144');
+        px(13, 5, 6, 4, '#8b959c');
+        px(19, 7, 3, 12, '#3b4046');
+        px(8, 5, 4, 4, '#dce4ea');
+        break;
+      case 'fuel_can':
+        px(7, 8, 18, 20, '#c2362d');
+        px(11, 5, 10, 3, '#c2362d');
+        px(7, 9, 4, 4, '#dfb144');
+        px(11, 13, 10, 10, '#87221c');
         break;
       default:
         px(8, 8, 16, 16, '#999');

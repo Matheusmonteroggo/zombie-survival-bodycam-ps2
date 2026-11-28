@@ -337,3 +337,76 @@ test('impact sound distinguishes flesh and hard surfaces without requiring gore'
   assert.ok(combat.particles.every(p => !p.leavesBlood));
   combat.clearAll();
 });
+
+test('shooting foot/leg severs only that lower leg, collapses zombie into crawler, and never detaches unhit limbs on death', async () => {
+  const { THREE, scene, env, settings, manager, combat } = await setup();
+  env.phase = 'NIGHT';
+  const z = manager.spawnZombie('WALKER', new THREE.Vector3(0, 0, 0));
+  scene.updateMatrixWorld(true);
+  const bindHead = z.rig.headPivot.position.clone();
+  const bindLeftArm = z.rig.leftArmPivot.position.clone();
+  const bindRightArm = z.rig.rightArmPivot.position.clone();
+
+  // Heavy shot to left foot/leg while alive (<80 HP so zombie survives crippled!)
+  const res = manager.damageZombie(z.id, 42, {
+    hitZone: 'leftLeg',
+    subZone: 'leftFoot',
+    allowLiveSever: true,
+    knockDir: new THREE.Vector3(0, 0, -1),
+    knockForce: 0.45
+  });
+  assert.equal(res.killed, false);
+  assert.equal(res.limbSevered, true);
+  assert.equal(z.forcedCrawler, true);
+  assert.equal(z.severedLive.leftLeg, true);
+  assert.equal(z.severedLive.rightLeg, false);
+  assert.equal(z.severedLive.leftArm, false);
+  assert.equal(z.severedLive.rightArm, false);
+  assert.equal(z.rig.knees[0].visible, false);
+  assert.equal(z.rig.knees[1].visible, true);
+  assert.equal(combat.severedLimbs.length, 1);
+
+  // Animate crawler transition and finish off with torso shot
+  manager.animateZombieRig(z, 0.25, 0.8, 3.0);
+  assert.ok(z.rig.torsoPivot.position.y < 0.7, 'crippled zombie collapses toward floor');
+
+  manager.damageZombie(z.id, 90, {
+    hitZone: 'body',
+    knockDir: new THREE.Vector3(0, 0, -1),
+    knockForce: 0.85
+  });
+  for (let i = 0; i < 60; i++) combat.update(1 / 60);
+
+  // Unhit head & arms never detach from their anatomical sockets!
+  assert.ok(z.rig.headPivot.position.distanceTo(bindHead) < 0.001);
+  assert.ok(z.rig.leftArmPivot.position.distanceTo(bindLeftArm) < 0.001);
+  assert.ok(z.rig.rightArmPivot.position.distanceTo(bindRightArm) < 0.001);
+
+  // Toggling gore off cleans up severed chunks and restores visibility
+  settings.gore = false;
+  combat.syncGoreSetting();
+  assert.equal(combat.severedLimbs.length, 0);
+  combat.clearAll();
+});
+
+test('heavy caliber headshot shatters cranium without detaching limbs and restores when gore disabled', async () => {
+  const { THREE, scene, env, settings, manager, combat } = await setup();
+  env.phase = 'NIGHT';
+  const z = manager.spawnZombie('RUNNER', new THREE.Vector3(0, 0, 0));
+  scene.updateMatrixWorld(true);
+  manager.damageZombie(z.id, 120, {
+    hitZone: 'head',
+    heavyHeadshot: true,
+    knockDir: new THREE.Vector3(0, 0, -1),
+    knockForce: 0.75
+  });
+  const corpse = combat.corpses[0];
+  assert.ok(corpse.headShattered);
+  assert.equal(corpse.rig.craniumGroup.visible, false);
+  assert.equal(corpse.detached, null);
+  settings.gore = false;
+  combat.syncGoreSetting();
+  assert.equal(corpse.headShattered, null);
+  assert.equal(corpse.rig.craniumGroup.visible, true);
+  combat.clearAll();
+});

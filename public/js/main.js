@@ -1,22 +1,24 @@
 import * as THREE from 'three';
-import { CONFIG, loadSettings } from './config.js?v=0.3.0';
-import { SeededRNG, createPS2TextureLibrary, CollisionSystem } from './utils.js?v=0.3.0';
-import { ITEMS } from './items.js?v=0.3.0';
-import { InventorySystem } from './inventory.js?v=0.3.0';
-import { LootManager } from './loot.js?v=0.3.0';
-import { CabinWorld } from './world.js?v=0.3.0';
-import { ForestEnvironment } from './environment.js?v=0.3.0';
-import { PlayerController } from './player.js?v=0.3.0';
-import { ZombieManager } from './zombies.js?v=0.3.0';
-import { CombatSystem } from './combat.js?v=0.3.0';
-import { UIManager } from './ui.js?v=0.3.0';
-import { GameAudio } from './audio.js?v=0.4.0';
-import { BodycamPostFX } from './postfx.js?v=0.4.0';
-import { NetworkManager } from './network.js?v=0.5.0';
+import { CONFIG, loadSettings } from './config.js';
+import { SeededRNG, createPS2TextureLibrary, CollisionSystem } from './utils.js';
+import { ITEMS } from './items.js';
+import { InventorySystem } from './inventory.js';
+import { LootManager } from './loot.js';
+import { CabinWorld } from './world.js';
+import { ForestEnvironment } from './environment.js';
+import { PlayerController } from './player.js';
+import { ZombieManager } from './zombies.js';
+import { CombatSystem } from './combat.js';
+import { UIManager } from './ui.js';
+import { GameAudio } from './audio.js';
+import { BodycamPostFX } from './postfx.js';
+import { NetworkManager } from './network.js';
+import { DIFFICULTIES, ACHIEVEMENTS, ProgressionSystem } from './progression.js';
 
 class ZombieSurvivalGame {
   constructor() {
     this.settings = loadSettings();
+    this.progression = new ProgressionSystem();
     this.audio = new GameAudio(this.settings);
     this.postfx = null;
     this.canvas = document.getElementById('game-canvas');
@@ -45,35 +47,65 @@ class ZombieSurvivalGame {
     this.inventory.onChange = () => this.onInventoryChanged();
 
     this.state = 'MENU';
-    this.menuOrbitAngle = 0.65;
+    this.menuOrbitAngle = 0.58;
     this.lastFrameTime = performance.now();
     this.fpsSmooth = 60;
     this.wasLockedDuringPlay = false;
+    this.modalOverlayOpen = false;
 
     this.itemsLootedCount = 0;
     this.planksBuiltCount = 0;
     this.deathModalScheduled = false;
     this.bloodCameraTime = 0;
 
-    this.ui = new UIManager(this.settings, {
-      onStartSolo: () => this.startSoloGame(),
-      onOpenMultiplayer: () => this.network.open(),
-      onRetryRun: () => this.startSoloGame(),
-      onResume: () => this.resumeGame(),
-      onSkipDay: () => this.trySkipDay(),
-      onQuitToMenu: () => this.quitToMenu(),
-      onContinueEndless: () => this.continueEndless(),
-      onSettingsChanged: () => this.applyRuntimeSettings(),
-      onCloseInventory: () => this.closeInventory(),
-      onInvUseSlot: (zone, idx) => this.useInventorySlot(zone, idx),
-      onInvTransferSlot: (zone, idx) => {
-        this.inventory.quickTransfer(zone, idx);
+    this.ui = new UIManager(
+      this.settings,
+      {
+        onStartSolo: () => this.startSoloGame(),
+        onOpenMultiplayer: () => this.network.open(),
+        onDifficultyChanged: () => this.applyDifficultyToSession(),
+        onPerkUpgraded: () => {
+          this.audio.sound('levelup');
+          this.syncProgressionModifiers(true);
+        },
+        onCloseSkillsToGame: () => this.closeSubModalToGame(),
+        onCloseLoreReader: () => this.closeSubModalToGame(),
+        onRetryRun: () => this.startSoloGame(),
+        onResume: () => this.resumeGame(),
+        onSkipDay: () => this.trySkipDay(),
+        onQuitToMenu: () => this.quitToMenu(),
+        onContinueEndless: () => this.continueEndless(),
+        onSettingsChanged: () => this.applyRuntimeSettings(),
+        onCloseInventory: () => this.closeInventory(),
+        onInvUseSlot: (zone, idx) => this.useInventorySlot(zone, idx),
+        onInvTransferSlot: (zone, idx) => {
+          this.inventory.quickTransfer(zone, idx);
+        },
+        onInvSplitSlot: (zone, idx) => {
+          this.inventory.splitSlot(zone, idx);
+        },
+        onInvDropSlot: (zone, idx) => this.dropInventorySlot(zone, idx, false)
       },
-      onInvSplitSlot: (zone, idx) => {
-        this.inventory.splitSlot(zone, idx);
-      },
-      onInvDropSlot: (zone, idx) => this.dropInventorySlot(zone, idx, false)
-    });
+      this.progression
+    );
+
+    this.progression.onLevelUp = (lvl) => {
+      this.audio.sound('levelup');
+      const isEn = this.settings.language === 'en';
+      this.ui.showAchievementToast(
+        isEn ? `Level ${lvl} Reached! (+1 Skill Point [K])` : `Nível ${lvl} Alcançado! (+1 Ponto [K])`,
+        isEn ? 'SURVIVOR PROMOTION' : 'SUBIU DE NÍVEL'
+      );
+    };
+
+    this.progression.onAchievement = (ach) => {
+      this.audio.sound('levelup');
+      const isEn = this.settings.language === 'en';
+      this.ui.showAchievementToast(
+        isEn ? ach.nameEn : ach.namePt,
+        isEn ? 'ACHIEVEMENT UNLOCKED' : 'CONQUISTA DESBLOQUEADA'
+      );
+    };
 
     this.network = new NetworkManager(this);
     this.buildWorldSession();
@@ -83,13 +115,14 @@ class ZombieSurvivalGame {
     window.addEventListener('resize', () => this.handleResize());
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
-      if (locked && this.state === 'PLAYING' && !this.player.inventoryOpen && !this.player.isDead) {
+      if (locked && this.state === 'PLAYING' && !this.player.inventoryOpen && !this.modalOverlayOpen && !this.player.isDead) {
         this.wasLockedDuringPlay = true;
       } else if (
         !locked &&
         this.wasLockedDuringPlay &&
         this.state === 'PLAYING' &&
         !this.player.inventoryOpen &&
+        !this.modalOverlayOpen &&
         !this.player.isDead
       ) {
         this.wasLockedDuringPlay = false;
@@ -104,6 +137,24 @@ class ZombieSurvivalGame {
   getPreset() {
     if (this.network?.active) return CONFIG.GRAPHICS_PRESETS.MEDIUM;
     return CONFIG.GRAPHICS_PRESETS[this.settings.preset] || CONFIG.GRAPHICS_PRESETS.MEDIUM;
+  }
+
+  getDifficultyDef() {
+    return DIFFICULTIES[this.settings.difficulty] || DIFFICULTIES.SURVIVOR;
+  }
+
+  applyDifficultyToSession() {
+    const diff = this.getDifficultyDef();
+    if (this.zombies) {
+      this.zombies.setDifficultyMultipliers(diff);
+    }
+  }
+
+  syncProgressionModifiers(healBonus = false) {
+    const mods = this.progression.getModifiers();
+    if (this.player) this.player.applyProgressionStats(mods, healBonus);
+    if (this.inventory) this.inventory.maxWeight = mods.maxWeight;
+    if (this.combat) this.combat.perkModifiers = mods;
   }
 
   disposeCurrentSession() {
@@ -124,12 +175,12 @@ class ZombieSurvivalGame {
 
   giveStarterLoadout() {
     this.inventory.reset();
+    this.syncProgressionModifiers(true);
     this.inventory.addItem('hammer', 1);
     this.inventory.addItem('plank', 2);
     this.inventory.addItem('bandage', 2);
     this.inventory.addItem('water', 1);
-    // Coloca pregos iniciais na mochila (2 pregos por tabua)
-    this.inventory.backpack[0] = { itemId: 'nails', count: 10, durability: null };
+    this.inventory.backpack[0] = { itemId: 'nails', count: 12, durability: null };
     this.inventory.selectHotbar(0);
     this.onInventoryChanged();
   }
@@ -147,7 +198,10 @@ class ZombieSurvivalGame {
   }
 
   buildWorldSession() {
-    if (this.postfx) { this.postfx.dispose(); this.postfx = null; }
+    if (this.postfx) {
+      this.postfx.dispose();
+      this.postfx = null;
+    }
     this.disposeCurrentSession();
 
     const preset = this.getPreset();
@@ -156,7 +210,7 @@ class ZombieSurvivalGame {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(
-      this.settings.fov || 74,
+      this.settings.fov || 76,
       window.innerWidth / Math.max(1, window.innerHeight),
       0.08,
       preset.drawDistance
@@ -175,6 +229,7 @@ class ZombieSurvivalGame {
       rng,
       preset
     );
+    this.cabin.placeOutdoorLoreNotes(this.environment);
 
     const lootRng = new SeededRNG(`${seedValue}-LOOT`);
     this.loot = new LootManager(
@@ -185,6 +240,43 @@ class ZombieSurvivalGame {
       this.collision
     );
 
+    // Eventos Dinamicos (Tempestade, Lua de Sangue, Apagao, Queda de Suprimentos)
+    this.environment.onLightning = () => {
+      this.audio.sound('thunder');
+    };
+
+    this.environment.onDynamicEvent = (kind, active) => {
+      if (kind === 'BLACKOUT') {
+        this.cabin.blackoutActive = active;
+        if (active) {
+          this.ui.showWaveBanner(
+            this.cabin.generator?.isRunning
+              ? 'APAGÃO — GERADOR ASSUMIU A REDE!'
+              : '⚠ APAGÃO NA CABANA — LIGUE O GERADOR!',
+            4800
+          );
+        } else {
+          this.ui.showToast('Energia elétrica da rede restabelecida.', 3000);
+        }
+      } else if (kind === 'STORM') {
+        if (active) this.ui.showWaveBanner('⚡ TEMPESTADE ELÉTRICA NA MATA', 4600);
+      } else if (kind === 'BLOOD_MOON') {
+        if (active) this.ui.showWaveBanner('🩸 LUA DE SANGUE — INFECTADOS FURIOSOS', 5200);
+      } else if (kind === 'SUPPLY_DROP' && active) {
+        const drop = this.loot.spawnSupplyDrop();
+        if (drop) {
+          this.audio.sound('radio');
+          const dir = this.getCardinalFromOrigin(drop.x, drop.z);
+          this.ui.showWaveBanner(`📦 SUPRIMENTO AÉREO LANÇADO AO ${dir}!`, 5400);
+          this.ui.showToast(`Sinalizador vermelho avistado ao ${dir} (${Math.round(Math.hypot(drop.x, drop.z))}m)!`, 4800);
+        }
+      }
+    };
+
+    this.cabin.onGeneratorEmpty = () => {
+      this.ui.showToast('⚠ Combustível do Gerador esgotado!', 3600);
+    };
+
     this.environment.onDawnCallback = (cycleStats) => {
       if (this.state !== 'PLAYING' || this.player.isDead) return;
       this.state = 'DAWN';
@@ -193,6 +285,15 @@ class ZombieSurvivalGame {
       this.player.inventoryOpen = false;
       this.wasLockedDuringPlay = false;
       this.player.unlockPointer();
+      if (this.cabin?.radio) this.cabin.radio.cooldown = 0;
+
+      const diff = this.getDifficultyDef();
+      this.progression.recordDawnSurvived();
+      this.progression.addXP(Math.round(140 * diff.xpMult));
+      if (this.settings.difficulty === 'NIGHTMARE' || this.settings.difficulty === 'HARDCORE') {
+        this.progression.unlockAchievement('nightmare_dawn');
+      }
+
       this.ui.showDawnScreen({
         ...cycleStats,
         zombiesKilled: this.zombies ? this.zombies.totalKills : 0,
@@ -221,7 +322,6 @@ class ZombieSurvivalGame {
       this.player.resetForNewRun();
     }
 
-    // Etapa 3: Gerenciador das 7 classes de Zumbi + IA A* + Ondas + Horda (>12m)
     this.zombies = new ZombieManager(
       this.scene,
       this.collision,
@@ -230,8 +330,8 @@ class ZombieSurvivalGame {
       this.textures,
       this.settings
     );
+    this.applyDifficultyToSession();
 
-    // Etapa 3: Sistema de Combate (Armas de Fogo, Armas Brancas, Armadilhas & Gore Configuravel)
     this.combat = new CombatSystem(
       this.scene,
       this.camera,
@@ -244,6 +344,7 @@ class ZombieSurvivalGame {
       this.settings
     );
 
+    this.syncProgressionModifiers(true);
     this.wireStage3Callbacks();
     this.postfx = new BodycamPostFX(this.renderer, this.scene, this.camera);
 
@@ -254,14 +355,24 @@ class ZombieSurvivalGame {
     this.handleResize();
   }
 
+  getCardinalFromOrigin(x, z) {
+    const ang = ((Math.atan2(x, -z) * 180) / Math.PI + 360) % 360;
+    const dirs = ['NORTE', 'NORDESTE', 'LESTE', 'SUDESTE', 'SUL', 'SUDOESTE', 'OESTE', 'NOROESTE'];
+    return dirs[Math.round(ang / 45) % 8];
+  }
+
   wireStage3Callbacks() {
     this.zombies.onWaveStart = (waveNum) => {
-      this.ui.showWaveBanner(`${this.ui.t('notifyWaveIncoming')} — ONDA ${waveNum}`, 5200);
+      this.ui.showWaveBanner(`${this.ui.t('notifyWaveIncoming')} — ONDA ${waveNum}`, 4800);
+    };
+
+    this.zombies.onHordeWarning = () => {
+      this.ui.showToast('⚠ Afastando-se da cabana à noite! Volte ou a horda sentirá seu cheiro!', 3200);
     };
 
     this.zombies.onHordeTriggered = (_count) => {
-      this.ui.showWaveBanner(this.ui.t('notifyHordeTriggered'), 6500);
-      this.ui.showToast(this.ui.t('notifyHordeTriggered'), 4500);
+      this.ui.showWaveBanner(this.ui.t('notifyHordeTriggered'), 6200);
+      this.ui.showToast(this.ui.t('notifyHordeTriggered'), 4200);
     };
 
     this.zombies.onScreamerAlert = (position) => {
@@ -270,8 +381,32 @@ class ZombieSurvivalGame {
     };
 
     this.zombies.onZombieKilled = (zombie, deathInfo) => {
-      if (this.network.active && this.network.isHost) this.network.socket.emit('game:death', { id: zombie.id, zone: deathInfo.hitZone || 'body', axe: !!deathInfo.canSever });
+      if (this.network.active && this.network.isHost) {
+        this.network.socket.emit('game:death', {
+          id: zombie.id,
+          zone: deathInfo.hitZone || 'body',
+          axe: !!deathInfo.canSever
+        });
+      }
       if (this.combat) this.combat.handleZombieKilled(zombie, deathInfo);
+
+      // Progressao XP & Conquistas
+      const xpMap = {
+        WALKER: 18,
+        CRAWLER: 20,
+        RUNNER: 24,
+        SPITTER: 30,
+        SCREAMER: 32,
+        STALKER: 35,
+        BRUTE: 75
+      };
+      const baseXp = (xpMap[zombie.classKey] || 18) + (deathInfo?.isHeadshot ? 8 : 0);
+      this.progression.recordKill(zombie.classKey);
+      this.progression.addXP(Math.round(baseXp * this.getDifficultyDef().xpMult));
+    };
+
+    this.zombies.onZombieLimbSevered = (zombie, info) => {
+      if (this.combat) this.combat.handleZombieLimbSevered(zombie, info);
     };
 
     this.zombies.onBarricadeAttacked = (res) => {
@@ -283,11 +418,22 @@ class ZombieSurvivalGame {
       }
     };
 
-    this.combat.onBloodSplash = () => { this.bloodCameraTime = Math.min(4, this.bloodCameraTime + 1.7); };
+    this.combat.onBloodSplash = () => {
+      this.bloodCameraTime = Math.min(4, this.bloodCameraTime + 1.7);
+    };
     this.combat.onSound = (kind, pos) => this.audio.sound(kind, pos);
     this.combat.onNotify = (msg) => this.ui.showToast(msg, 2200);
     this.combat.onHitmarker = (info) => this.ui.flashHitmarker(info);
     this.combat.onInventoryChanged = () => this.onInventoryChanged();
+    this.combat.onWeaponFired = (kick) => {
+      if (this.postfx) this.postfx.triggerRecoil(kick);
+    };
+    this.combat.onExplosion = (blastPos) => {
+      const dist = this.player ? this.player.position.distanceTo(blastPos) : 20;
+      const shake = Math.max(0.25, 1.15 - dist * 0.05);
+      if (this.player) this.player.screenShake = Math.max(this.player.screenShake, shake);
+      if (this.postfx) this.postfx.triggerRecoil(0.95);
+    };
   }
 
   getPlayerDropTransform() {
@@ -313,15 +459,15 @@ class ZombieSurvivalGame {
     const canCureActiveBleed = Boolean(def.curesBleed && this.player.isBleeding);
     const onlyHeals = eff.health && !eff.hunger && !eff.thirst && !eff.stamina && !eff.adrenalineSec;
 
-    if (onlyHeals && !canCureActiveBleed && this.player.health >= CONFIG.PLAYER_HEALTH - 0.5) {
+    if (onlyHeals && !canCureActiveBleed && this.player.health >= this.player.maxHealth - 0.5) {
       if (!silentIfNonConsumable) {
-        this.ui.showToast('Vida já está cheia (100%).', 2000);
+        this.ui.showToast('Vida já está no máximo.', 2000);
       }
       return false;
     }
     if (eff.battery && this.player.flashlightBattery >= CONFIG.PLAYER_BATTERY - 0.5) {
       if (!silentIfNonConsumable) {
-        this.ui.showToast('Bateria da lanterna já está carregada.', 2000);
+        this.ui.showToast('Bateria já está em 100%.', 2000);
       }
       return false;
     }
@@ -342,7 +488,10 @@ class ZombieSurvivalGame {
   }
 
   dropInventorySlot(zone, idx, singleUnitOnly = false) {
-    if (this.network.active) { this.ui.showToast('Descarte de itens não é sincronizado no cooperativo.', 2500); return; }
+    if (this.network.active) {
+      this.ui.showToast('Descarte de itens não é sincronizado no cooperativo.', 2500);
+      return false;
+    }
     const slot = this.inventory.getSlot(zone, idx);
     if (!slot) return false;
     const def = ITEMS[slot.itemId];
@@ -386,7 +535,6 @@ class ZombieSurvivalGame {
     const res = this.cabin.addBarricadePlank(barricade);
     if (!res || !res.ok) return false;
 
-    // Anima pregar tabua ou martelada conforme item em maos + emite som para IA!
     const active = this.inventory.getActiveItem();
     this.player.playActionAnimation(
       active && active.itemId === 'plank' ? 'plank_nail' : 'hammer_blow',
@@ -397,6 +545,8 @@ class ZombieSurvivalGame {
     this.inventory.consumeItemById('nails', nailsNeeded);
     this.inventory.damageToolById('hammer', 2);
     this.planksBuiltCount += 1;
+    this.progression.recordPlankBuilt();
+    this.progression.addXP(8);
     this.audio.sound('hammer', barricade.worldPos);
 
     if (this.zombies) {
@@ -424,7 +574,8 @@ class ZombieSurvivalGame {
       return false;
     }
 
-    const res = this.cabin.repairBarricade(barricade, 85);
+    const healAmt = Math.round(85 * (this.progression.getModifiers().barricadeHpMult || 1.0));
+    const res = this.cabin.repairBarricade(barricade, healAmt);
     if (!res || !res.ok) return false;
 
     this.inventory.consumeItemById('nails', 1);
@@ -441,9 +592,12 @@ class ZombieSurvivalGame {
     if (!barricade || barricade.planks.length === 0) return false;
     if (this.network.active) {
       const trial = new InventorySystem();
-      trial.hotbar = this.inventory.hotbar.map(s => s ? { ...s } : null);
-      trial.backpack = this.inventory.backpack.map(s => s ? { ...s } : null);
-      if (trial.addItem('plank', 1).remaining) { this.ui.showToast('Libere espaço para recuperar a tábua.', 2400); return false; }
+      trial.hotbar = this.inventory.hotbar.map((s) => (s ? { ...s } : null));
+      trial.backpack = this.inventory.backpack.map((s) => (s ? { ...s } : null));
+      if (trial.addItem('plank', 1).remaining) {
+        this.ui.showToast('Libere espaço para recuperar a tábua.', 2400);
+        return false;
+      }
     }
     const removed = this.cabin.removeBarricadePlank(barricade);
     if (!removed || !removed.ok) return false;
@@ -524,7 +678,103 @@ class ZombieSurvivalGame {
       return this.combat ? this.combat.tryPlaceActiveTrap() : false;
     };
 
-    this.player.onPlayerHurt = () => this.audio.sound('hurt');
+    this.player.onShove = (origin, forward, forceMult) => {
+      this.audio.sound('shove');
+      if (this.postfx) this.postfx.triggerRecoil(0.24);
+      if (this.zombies) {
+        const pushed = this.zombies.shoveZombies(origin, forward, 2.35, forceMult);
+        if (pushed > 0) {
+          this.ui.flashHitmarker({ killed: false, headshot: false });
+        }
+      }
+    };
+
+    this.player.onNightVisionToggled = (isOn) => {
+      this.audio.sound('nightvision', null, isOn);
+      this.ui.showToast(
+        isOn ? 'Visão Noturna IR ATIVADA [N]' : 'Visão Noturna IR DESATIVADA',
+        1800
+      );
+    };
+
+    this.player.onToggleSkillsModal = () => {
+      if (this.state !== 'PLAYING' || this.player.isDead) return;
+      if (this.modalOverlayOpen) {
+        this.closeSubModalToGame();
+      } else {
+        this.openSubModalFromGame('skills');
+      }
+    };
+
+    this.player.onGeneratorInteract = (gen) => {
+      if (gen.fuel < 90 && this.inventory.hasItem('fuel_can', 1)) {
+        this.inventory.consumeItemById('fuel_can', 1);
+        gen.fuel = Math.min(100, gen.fuel + 65);
+        gen.isRunning = true;
+        this.audio.sound('generator', gen.worldPos);
+        this.progression.unlockAchievement('power_restored');
+        this.progression.addXP(25);
+        this.ui.showToast(`⚙ Gerador abastecido e ligado (${Math.round(gen.fuel)}%)!`, 3200);
+        return;
+      }
+      if (gen.fuel <= 0.5) {
+        this.audio.sound('dry');
+        this.ui.showToast('Gerador sem gasolina! Procure um Galão de Combustível.', 3000);
+        return;
+      }
+      gen.isRunning = !gen.isRunning;
+      if (gen.isRunning) {
+        this.audio.sound('generator', gen.worldPos);
+        this.progression.unlockAchievement('power_restored');
+        if (this.zombies) this.zombies.notifyNoise(gen.worldPos, 24.0, 'generator');
+        this.ui.showToast(`⚙ Gerador LIGADO (${Math.round(gen.fuel)}%) — Holofotes e recarga ativos!`, 3000);
+      } else {
+        this.audio.sound('latch');
+        this.ui.showToast('Gerador desligado para economizar combustível.', 2400);
+      }
+    };
+
+    this.player.onRadioInteract = (radio) => {
+      this.audio.sound('radio', radio.worldPos);
+      const cs = this.environment.getCycleState();
+      if (cs.isNight && radio.cooldown <= 0) {
+        radio.cooldown = 180;
+        radio.dropsCalled += 1;
+        this.progression.unlockAchievement('air_drop');
+        this.progression.addXP(30);
+        const drop = this.loot.spawnSupplyDrop();
+        if (drop) {
+          const dir = this.getCardinalFromOrigin(drop.x, drop.z);
+          this.ui.showWaveBanner(`📦 SUPRIMENTO MILITAR LANÇADO AO ${dir}!`, 5200);
+          this.ui.showToast(`Rádio 142.8 MHz: Carga aérea caindo ao ${dir} (${Math.round(Math.hypot(drop.x, drop.z))}m)!`, 4500);
+        }
+        return;
+      }
+      const forecast = this.environment.getRadioForecastKey();
+      const forecastMsg = {
+        NIGHTFALL_SOON: 'Rádio 142.8 MHz: Escuridão se aproxima. Fortifique janelas e abasteça o gerador.',
+        STORM: 'Rádio 142.8 MHz: Frente de Tempestade Elétrica detectada na região.',
+        BLACKOUT: 'Rádio 142.8 MHz: Instabilidade na rede elétrica — risco de Apagão iminente.',
+        BLOOD_MOON: 'Rádio 142.8 MHz: Anomalia atmosférica Lua de Sangue em curso.'
+      };
+      this.ui.showToast(forecastMsg[forecast] || forecastMsg.NIGHTFALL_SOON, 4000);
+    };
+
+    this.player.onNoteInteract = (noteId) => {
+      const res = this.progression.collectNote(noteId);
+      if (!res) return;
+      this.audio.sound('ui');
+      this.openSubModalFromGame('lore', res.note);
+      if (res.isNew) {
+        this.ui.showToast('📄 Novo Registro adicionado aos Diários (+45 XP)!', 2800);
+      }
+    };
+
+    this.player.onPlayerHurt = () => {
+      this.audio.sound('hurt');
+      if (this.postfx) this.postfx.triggerRecoil(0.55);
+    };
+
     this.player.onEmitNoise = (pos, radius, kind) => {
       if (kind === 'footstep') this.audio.sound('footstep');
       if (this.zombies) this.zombies.notifyNoise(pos, radius, kind);
@@ -534,6 +784,14 @@ class ZombieSurvivalGame {
       if (this.deathModalScheduled) return;
       this.deathModalScheduled = true;
       this.wasLockedDuringPlay = false;
+
+      const diff = this.getDifficultyDef();
+      let hardcoreReset = false;
+      if (diff.permadeathReset) {
+        this.progression.resetForHardcoreDeath();
+        hardcoreReset = true;
+      }
+
       setTimeout(() => {
         if (!this.player.isDead) return;
         this.state = 'DEAD';
@@ -545,7 +803,8 @@ class ZombieSurvivalGame {
           nightsCompleted: this.environment.nightsCompleted || 0,
           zombiesKilled: this.zombies ? this.zombies.totalKills : 0,
           distanceWalked: this.player.distanceWalked,
-          totalSurvivedSeconds: this.environment.totalSurvivedSeconds || 0
+          totalSurvivedSeconds: this.environment.totalSurvivedSeconds || 0,
+          hardcoreReset
         });
       }, 950);
     };
@@ -553,15 +812,17 @@ class ZombieSurvivalGame {
     this.player.getHoldContextInfo = (focus) => {
       if (!focus) return null;
       const active = this.inventory.getActiveItem();
-      const speedMult =
+      const perkSpeed = this.progression.getModifiers().actionSpeedMult || 1.0;
+      const itemSpeed =
         active && active.def && active.def.barricadeSpeedMult
           ? active.def.barricadeSpeedMult
           : 1.0;
+      const speedMult = itemSpeed * perkSpeed;
 
       if (focus.type === 'trap' && focus.trap) {
         return {
           canHoldE: true,
-          duration: 0.65,
+          duration: 0.65 / perkSpeed,
           execute: () => {
             if (this.combat) this.combat.pickupPlacedTrap(focus.trap);
           }
@@ -570,7 +831,7 @@ class ZombieSurvivalGame {
       if (focus.type === 'container' && !focus.container.searched) {
         return {
           canHoldE: true,
-          duration: CONFIG.CONTAINER_SEARCH_DURATION,
+          duration: CONFIG.CONTAINER_SEARCH_DURATION / perkSpeed,
           execute: () => this.player.onContainerSearch(focus.container)
         };
       }
@@ -600,7 +861,7 @@ class ZombieSurvivalGame {
         }
         return {
           canHoldE: true,
-          duration: CONFIG.LOCK_HOLD_DURATION,
+          duration: CONFIG.LOCK_HOLD_DURATION / perkSpeed,
           execute: () => this.player.onDoorLockToggle(focus.door)
         };
       }
@@ -610,10 +871,16 @@ class ZombieSurvivalGame {
     this.player.onPickupLoot = (pickup, claimed = false) => {
       if (this.network.active && !claimed) {
         const trial = new InventorySystem();
-        trial.hotbar = this.inventory.hotbar.map(s => s ? { ...s } : null);
-        trial.backpack = this.inventory.backpack.map(s => s ? { ...s } : null);
-        if (trial.addItem(pickup.itemId, pickup.count, pickup.durability, pickup.loadedAmmo ?? null).remaining > 0) { this.ui.showToast('Espaço insuficiente para coletar a pilha inteira.', 2500); return; }
-        this.network.claim(pickup.uid, ok => { if (ok) this.player.onPickupLoot(pickup, true); else this.ui.showToast('Item indisponível ou conexão perdida.', 2500); });
+        trial.hotbar = this.inventory.hotbar.map((s) => (s ? { ...s } : null));
+        trial.backpack = this.inventory.backpack.map((s) => (s ? { ...s } : null));
+        if (trial.addItem(pickup.itemId, pickup.count, pickup.durability, pickup.loadedAmmo ?? null).remaining > 0) {
+          this.ui.showToast('Espaço insuficiente para coletar a pilha inteira.', 2500);
+          return;
+        }
+        this.network.claim(pickup.uid, (ok) => {
+          if (ok) this.player.onPickupLoot(pickup, true);
+          else this.ui.showToast('Item indisponível ou conexão perdida.', 2500);
+        });
         return;
       }
       const def = ITEMS[pickup.itemId];
@@ -634,7 +901,7 @@ class ZombieSurvivalGame {
         pickup.count = res.remaining;
         this.itemsLootedCount += res.added;
         this.ui.showToast(
-          `Pegou parcial (${this.ui.itemName(def)} x${res.added}) — Limite de 25kg atingido!`,
+          `Pegou parcial (${this.ui.itemName(def)} x${res.added}) — Limite de peso atingido!`,
           3000
         );
       } else {
@@ -650,12 +917,16 @@ class ZombieSurvivalGame {
     this.player.onContainerSearch = (container, claimed = false) => {
       if (this.network.active && !claimed) {
         const trial = new InventorySystem();
-        trial.hotbar = this.inventory.hotbar.map(s => s ? { ...s } : null);
-        trial.backpack = this.inventory.backpack.map(s => s ? { ...s } : null);
-        if (container.itemsInside.some(item => trial.addItem(item.itemId, item.count).remaining > 0)) {
-          this.ui.showToast('Libere espaço para todo o conteúdo antes de abrir.', 2600); return;
+        trial.hotbar = this.inventory.hotbar.map((s) => (s ? { ...s } : null));
+        trial.backpack = this.inventory.backpack.map((s) => (s ? { ...s } : null));
+        if (container.itemsInside.some((item) => trial.addItem(item.itemId, item.count).remaining > 0)) {
+          this.ui.showToast('Libere espaço para todo o conteúdo antes de abrir.', 2600);
+          return;
         }
-        this.network.claim(`container_${container.id}`, ok => { if (ok) this.player.onContainerSearch(container, true); else this.ui.showToast('Caixote já aberto ou conexão perdida.', 2500); });
+        this.network.claim(`container_${container.id}`, (ok) => {
+          if (ok) this.player.onContainerSearch(container, true);
+          else this.ui.showToast('Caixote já aberto ou conexão perdida.', 2500);
+        });
         return;
       }
       const items = this.loot.openContainer(container);
@@ -678,6 +949,7 @@ class ZombieSurvivalGame {
           names.push(`${this.ui.itemName(def)} x${res.remaining} (no chão)`);
         }
       }
+      this.progression.addXP(12);
       this.ui.showToast(`${this.ui.t('notifyContainerOpened')}: ${names.join(', ')}`, 3800);
     };
 
@@ -703,21 +975,21 @@ class ZombieSurvivalGame {
 
     this.player.onQuickRechargeBattery = () => {
       if (this.player.flashlightBattery >= 99) {
-        this.ui.showToast('Bateria da lanterna já está em 100%.', 1800);
+        this.ui.showToast('Bateria já está em 100%.', 1800);
         return;
       }
       if (this.inventory.hasItem('battery', 1)) {
         this.player.playActionAnimation('battery_swap', { itemId: 'battery' });
         this.inventory.consumeItemById('battery', 1);
         this.player.flashlightBattery = Math.min(100, this.player.flashlightBattery + 65);
-        this.ui.showToast('Pilha trocada! Lanterna recarregada (+65%).', 2200);
+        this.ui.showToast('Pilha trocada (+65% Bateria)!', 2200);
       } else if (this.inventory.hasItem('heavy_battery', 1)) {
         this.player.playActionAnimation('battery_swap', { itemId: 'heavy_battery' });
         this.inventory.consumeItemById('heavy_battery', 1);
         this.player.flashlightBattery = 100;
         this.ui.showToast('Bateria industrial instalada (100%)!', 2200);
       } else {
-        this.ui.showToast('Sem pilhas na mochila para recarregar a lanterna.', 2200);
+        this.ui.showToast('Sem pilhas na mochila para recarregar.', 2200);
       }
     };
 
@@ -761,10 +1033,33 @@ class ZombieSurvivalGame {
     };
   }
 
+  openSubModalFromGame(kind, payload = null) {
+    if (this.state !== 'PLAYING' || this.player.isDead) return;
+    this.modalOverlayOpen = true;
+    this.player.inventoryOpen = true;
+    this.wasLockedDuringPlay = false;
+    this.player.keys.clear();
+    this.player.unlockPointer();
+    if (kind === 'skills') {
+      this.ui.openSkillsModal(true);
+    } else if (kind === 'lore') {
+      this.ui.openLoreReader(payload);
+    }
+  }
+
+  closeSubModalToGame() {
+    this.modalOverlayOpen = false;
+    if (this.player) this.player.inventoryOpen = false;
+    this.ui.showGameplayHUD();
+    if (this.state === 'PLAYING' && this.player && !this.player.isDead) {
+      this.player.requestLock();
+    }
+  }
+
   applyRuntimeSettings() {
     const preset = this.getPreset();
     if (this.camera) {
-      this.camera.fov = this.settings.fov || 74;
+      this.camera.fov = this.settings.fov || 76;
       this.camera.far = preset.drawDistance;
       this.camera.updateProjectionMatrix();
     }
@@ -801,6 +1096,7 @@ class ZombieSurvivalGame {
 
   closeInventory() {
     if (!this.player || !this.player.inventoryOpen) return;
+    this.modalOverlayOpen = false;
     this.player.inventoryOpen = false;
     this.ui.showGameplayHUD();
     if (this.state === 'PLAYING' && !this.player.isDead) {
@@ -823,8 +1119,8 @@ class ZombieSurvivalGame {
       if (e.code === 'KeyT' && !e.repeat && this.state === 'PLAYING' && !this.player.inventoryOpen && !this.player.isDead) {
         this.trySkipDay();
       } else if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat) {
-        if (this.state === 'PLAYING' && this.player.inventoryOpen) {
-          this.closeInventory();
+        if (this.state === 'PLAYING' && (this.player.inventoryOpen || this.modalOverlayOpen)) {
+          this.closeSubModalToGame();
         } else if (this.state === 'PLAYING' && !this.player.isDead) {
           this.pauseGame();
         } else if (this.state === 'PAUSED') {
@@ -839,6 +1135,7 @@ class ZombieSurvivalGame {
     this.audio.unlock();
     this.buildWorldSession();
     this.state = 'PLAYING';
+    this.modalOverlayOpen = false;
     this.audio.setPlaying(true);
     this.deathModalScheduled = false;
     this.player.enabled = true;
@@ -856,8 +1153,11 @@ class ZombieSurvivalGame {
     this.audio.unlock();
     this.network.active = true;
     this.buildWorldSession();
-    if (!this.network.isHost) this.zombies.remoteDamageHandler = (id, amount, opts) => this.network.sendHit(id, amount, opts);
+    if (!this.network.isHost) {
+      this.zombies.remoteDamageHandler = (id, amount, opts) => this.network.sendHit(id, amount, opts);
+    }
     this.state = 'PLAYING';
+    this.modalOverlayOpen = false;
     this.audio.setPlaying(true);
     this.player.enabled = true;
     this.player.inventoryOpen = false;
@@ -871,6 +1171,7 @@ class ZombieSurvivalGame {
   pauseGame() {
     if (this.state !== 'PLAYING' || this.player.isDead) return;
     this.player.inventoryOpen = false;
+    this.modalOverlayOpen = false;
     this.state = 'PAUSED';
     this.audio.setPlaying(false);
     this.player.enabled = false;
@@ -886,6 +1187,7 @@ class ZombieSurvivalGame {
     this.state = 'PLAYING';
     this.player.enabled = true;
     this.player.inventoryOpen = false;
+    this.modalOverlayOpen = false;
     this.ui.showGameplayHUD();
     this.player.requestLock();
   }
@@ -894,6 +1196,7 @@ class ZombieSurvivalGame {
     if (this.network.room) this.network.leave();
     this.audio.setPlaying(false);
     this.state = 'MENU';
+    this.modalOverlayOpen = false;
     this.player.enabled = false;
     this.player.inventoryOpen = false;
     this.wasLockedDuringPlay = false;
@@ -909,12 +1212,17 @@ class ZombieSurvivalGame {
     this.state = 'PLAYING';
     this.player.enabled = true;
     this.player.inventoryOpen = false;
+    this.modalOverlayOpen = false;
     this.ui.showGameplayHUD();
     this.player.requestLock();
   }
 
   trySkipDay() {
-    if (this.network.active) { this.network.socket.emit('room:skip'); this.ui.showToast('Voto enviado para pular o dia.', 2200); return; }
+    if (this.network.active) {
+      this.network.socket.emit('room:skip');
+      this.ui.showToast('Voto enviado para pular o dia.', 2200);
+      return;
+    }
     if (this.environment.skipToNight()) {
       this.ui.showToast(this.ui.t('notifyDaySkipped'), 3600);
     } else {
@@ -942,17 +1250,38 @@ class ZombieSurvivalGame {
       this.environment.update(dt, this.player.position);
       const cycleState = this.environment.getCycleState();
       this.cabin.update(dt, cycleState.isNight, cycleState.daylightFactor);
+
+      const locTag = this.cabin.getLocationTag(this.player.position);
+      // Gerador ligado recarrega bateria do jogador quando dentro da cabana!
+      if (this.cabin.generator?.isRunning && locTag !== 'FOREST') {
+        this.player.flashlightBattery = Math.min(100, this.player.flashlightBattery + dt * 2.8);
+      }
+
       if (this.loot) this.loot.update(dt);
-      if (this.zombies && (!this.network.active || this.network.isHost)) this.zombies.update(dt, this.player, this.network.active ? [...this.network.peers.values()] : []);
+      if (this.zombies && (!this.network.active || this.network.isHost)) {
+        this.zombies.update(
+          dt,
+          this.player,
+          this.network.active ? [...this.network.peers.values()] : []
+        );
+      }
       if (this.combat) this.combat.update(dt);
       this.network.update(dt);
-      this.audio.update(dt, this.camera, this.zombies.zombies, cycleState.isNight);
+
+      const hpRatio = this.player.health / Math.max(1, this.player.maxHealth || 100);
+      this.audio.update(
+        dt,
+        this.camera,
+        this.zombies.zombies,
+        cycleState.isNight,
+        hpRatio,
+        cycleState.activeEvent === 'STORM'
+      );
 
       if (!prevBleeding && this.player.isBleeding && !this.player.isDead) {
         this.ui.showToast(this.ui.t('notifyBleedingStart'), 3500);
       }
 
-      const locTag = this.cabin.getLocationTag(this.player.position);
       const lightExposure = this.cabin.getLightExposure(
         this.player.flashlightOn,
         cycleState.isNight
@@ -971,21 +1300,48 @@ class ZombieSurvivalGame {
         lightExposure
       });
     } else if (this.state === 'MENU') {
-      this.menuOrbitAngle += dt * 0.12;
-      const r = 14.5;
-      const cx = Math.sin(this.menuOrbitAngle) * r;
+      // Camera de vigilancia crepuscular orbitando a cabana 3D iluminada no menu inicial
+      this.menuOrbitAngle += dt * 0.09;
+      const r = 13.8;
+      const cx = Math.sin(this.menuOrbitAngle) * r + 2.2;
       const cz = Math.cos(this.menuOrbitAngle) * r + 2.0;
-      this.camera.position.set(cx, 3.6, cz);
-      this.camera.lookAt(0, 1.8, 0);
-      this.cabin.update(dt, false, 1.0);
+      this.camera.position.set(cx, 3.3, cz);
+      this.camera.lookAt(-1.2, 1.5, 0);
+      if (this.environment) {
+        this.environment.phase = 'DAY';
+        this.environment.phaseElapsed = CONFIG.DAY_DURATION * 0.86;
+        this.environment.skyGroup.position.set(this.camera.position.x, 0, this.camera.position.z);
+        this.environment.updateCycleVisuals(0);
+      }
+      this.cabin.update(dt, true, 0.25);
       if (this.loot) this.loot.update(dt);
     }
 
     this.bloodCameraTime = Math.max(0, this.bloodCameraTime - dt);
     const bloodOverlay = document.getElementById('blood-camera-overlay');
-    if (bloodOverlay) bloodOverlay.style.opacity = String(this.settings.gore !== false ? Math.min(0.8, this.bloodCameraTime / 2) : 0);
-    if (this.settings.bodycam !== false && this.postfx) this.postfx.render(dt, this.player.damageFlash || 0);
-    else this.renderer.render(this.scene, this.camera);
+    if (bloodOverlay) {
+      bloodOverlay.style.opacity = String(
+        this.settings.gore !== false ? Math.min(0.8, this.bloodCameraTime / 2) : 0
+      );
+    }
+
+    const maxHp = this.player?.maxHealth || 100;
+    const lowHealthFactor =
+      this.state === 'PLAYING' && this.player && this.player.health < maxHp * 0.35
+        ? 1 - this.player.health / (maxHp * 0.35)
+        : 0;
+    const isBloodMoon = this.environment?.activeEvent === 'BLOOD_MOON';
+
+    if (this.settings.bodycam !== false && this.postfx) {
+      this.postfx.render(dt, this.player?.damageFlash || 0, {
+        nightVision: Boolean(this.state === 'PLAYING' && this.player?.nightVisionOn),
+        lowHealth: lowHealthFactor,
+        bloodMoon: isBloodMoon ? 1 : 0
+      });
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+
     requestAnimationFrame((t) => this.loop(t));
   }
 }

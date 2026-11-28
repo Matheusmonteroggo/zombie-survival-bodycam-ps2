@@ -43,19 +43,22 @@ app.use(
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
-    stage: 5,
-    version: '0.6.0',
+    stage: 6,
+    version: '0.8.0',
     features: [
       'unique-per-item-1st-person-animations',
-      '7-procedural-zombie-classes',
-      'sensory-ai-and-2d-astar-pathfinding',
-      'firearms-melee-and-placeable-traps',
-      'night-waves-and-12m-forest-horde',
-      'bleeding-death-and-configurable-gore',
-      'procedural-audio-and-bodycam-postprocessing',
+      '7-sculpted-anatomical-zombie-classes',
+      'localized-limb-damage-live-amputation-and-crawler-collapse',
+      'socket-locked-cone-twist-ragdoll-physics',
+      'balanced-progressive-night-waves-and-shove',
+      'firearms-melee-molotov-grenade-and-traps',
+      'diesel-generator-military-radio-and-supply-drops',
+      'dynamic-storm-blood-moon-and-blackout-events',
+      'xp-levels-perks-lore-diaries-and-achievements',
+      'diegetic-bodycam-fisheye-ir-nightvision-and-game-hud',
       'cooperative-rooms-and-host-simulation'
     ],
-    mode: 'stage-5-coop' ,
+    mode: 'stage-6-complete',
     uptime: Math.round(process.uptime())
   });
 });
@@ -71,5 +74,5 @@ app.get('*', (_req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[BODYCAM-PS2 v0.6.0] Servidor iniciado sem cache em http://${HOST}:${PORT}`);
+  console.log(`[BODYCAM-PS2 v0.8.0] Servidor iniciado sem cache em http://${HOST}:${PORT}`);
 });

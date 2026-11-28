@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SOBREVIVÊNCIA ZUMBI — BODYCAM PS2</title>
-  <link rel="stylesheet" href="./style.css?v=0.3.0" />
+  <title>NOITE NA MATA — BODYCAM SURVIVAL PS2</title>
+  <link rel="stylesheet" href="./style.css" />
   <script type="importmap">
     {
       "imports": {
@@ -20,50 +20,92 @@
     <canvas id="game-canvas"></canvas>
     <div id="blood-camera-overlay" aria-hidden="true"></div>
     <div id="damage-flash-overlay" aria-hidden="true"></div>
+    <div id="ir-vision-overlay" class="hidden" aria-hidden="true"></div>
     <div id="ps2-scanline-overlay" aria-hidden="true"></div>
     <div id="vignette-overlay" aria-hidden="true"></div>
   </div>
 
-  <!-- HUD EM JOGO -->
+  <!-- HUD DIEGETICO DE JOGO (BODYCAM OSD + SURVIVAL HORROR) -->
   <div id="hud" class="hidden">
+    <!-- Moldura optica da lente Bodycam (cantoneiras L finas, sem caixas retangulares) -->
+    <div class="bodycam-viewfinder" aria-hidden="true">
+      <span class="vf-corner tl"></span>
+      <span class="vf-corner tr"></span>
+      <span class="vf-corner bl"></span>
+      <span class="vf-corner br"></span>
+    </div>
+
+    <!-- CANTO SUPERIOR ESQUERDO: OSD Gravador AXON -->
     <div class="hud-top-left">
-      <div class="bodycam-badge">
+      <div class="osd-rec-line">
         <span class="rec-dot"></span>
         <span class="rec-text">REC</span>
-        <span class="cam-id">AXON-BC01 // PS2-LOWRES</span>
+        <span class="cam-id">AXON-BC03 // X84-PS2</span>
+        <span id="hud-ir-badge" class="osd-tag ir-off">[N] IR OFF</span>
       </div>
-      <div id="hud-timestamp" class="hud-mono">27/11/2026 06:00:00</div>
-      <div id="hud-location" class="hud-location">CABANA ABANDONADA</div>
-      <div id="hud-fps" class="hud-fps">60 FPS</div>
+      <div id="hud-timestamp" class="osd-timestamp">2026-11-27 06:00:00 -0300</div>
+      <div class="osd-meta-row">
+        <span id="hud-location" class="osd-location">CABANA // INTERIOR</span>
+        <span class="osd-sep">•</span>
+        <span id="hud-battery-osd" class="osd-battery">[▮▮▮▮] 100%</span>
+        <span id="hud-fps" class="osd-fps">60 FPS</span>
+      </div>
     </div>
 
+    <!-- TOPO CENTRAL: Fita de Bussola Tatica + Alertas Cinematograficos -->
     <div class="hud-top-center">
-      <div class="compass-box">
-        <span id="hud-compass-dir">N</span>
-        <span id="hud-compass-deg">000°</span>
+      <div class="compass-strip">
+        <div class="compass-notch">▼</div>
+        <div class="compass-readout">
+          <span id="hud-compass-tape" class="compass-tape-ticks">NW · · · N · · · NE</span>
+          <div class="compass-main-vals">
+            <span id="hud-compass-dir">N</span>
+            <span id="hud-compass-deg">000°</span>
+            <span class="osd-sep">|</span>
+            <span id="hud-cabin-dist">CABANA 0.0m</span>
+          </div>
+        </div>
       </div>
-      <div id="hud-cabin-dist" class="hud-subinfo">CABANA: 0.0m</div>
-      <div id="hud-wave-banner" class="wave-alert-banner hidden">ONDA NOTURNA 1</div>
+      <div id="hud-event-pill" class="event-active-pill hidden">TEMPESTADE ELÉTRICA</div>
+      <div id="hud-wave-banner" class="wave-alert-banner hidden">ONDA NOTURNA I</div>
     </div>
 
+    <!-- CANTO SUPERIOR DIREITO: Relogio de Ciclo + Nivel/XP -->
     <div class="hud-top-right">
-      <div id="hud-phase-badge" class="phase-badge day">DIA 1 — MANHÃ</div>
-      <div id="hud-timer" class="hud-timer">05:00</div>
+      <div class="clock-cluster">
+        <div id="hud-phase-badge" class="phase-callsign day">DIA 1 // MANHÃ</div>
+        <div id="hud-timer" class="hud-timer">05:00</div>
+      </div>
       <div class="cycle-progress-track">
         <div id="hud-cycle-bar" class="cycle-progress-fill"></div>
       </div>
-      <div id="hud-kills-badge" class="hud-subinfo">ABATES: 0 • ZUMBIS: 0</div>
-      <div id="hud-skip-hint" class="hud-subinfo">[T] Pular para a Noite</div>
+      <div class="hud-xp-row">
+        <span id="hud-level-badge" class="xp-lvl-tag">NV. 1</span>
+        <div class="xp-bar-track"><div id="hud-xp-fill" class="xp-bar-fill" style="width:0%"></div></div>
+        <span id="hud-sp-badge" class="sp-ready-tag hidden">[K] +1 PT</span>
+      </div>
+      <div class="hud-Sub-telemetry">
+        <span id="hud-kills-badge">ABATES 0 • ATIVOS 0</span>
+        <span id="hud-skip-hint" class="skip-key-hint"><kbd>T</kbd> Anoitecer</span>
+      </div>
     </div>
 
+    <!-- CENTRO: Reticula Dinamica de 4 Tracos + Prompt de Interacao -->
     <div class="hud-center">
-      <div id="crosshair"></div>
+      <div id="crosshair" class="reticle-4tick">
+        <span class="ret-tick top"></span>
+        <span class="ret-tick right"></span>
+        <span class="ret-tick bottom"></span>
+        <span class="ret-tick left"></span>
+        <span class="ret-dot"></span>
+      </div>
       <div id="hitmarker" class="hitmarker hidden"></div>
+
       <div id="interaction-prompt" class="interaction-prompt hidden">
-        <div id="interaction-text">[E] ABRIR PORTA</div>
+        <div id="interaction-text" class="interact-main-line">[E] ABRIR PORTA</div>
         <div id="interaction-subtext" class="interaction-subtext">[SEGURE E] TRANCAR</div>
         <div id="barricade-hud-box" class="barricade-hud-box hidden">
-          <div id="barricade-hud-label" class="barricade-hud-label">BARRICADA: 3/5 TÁBUAS • 100%</div>
+          <div id="barricade-hud-label" class="barricade-hud-label">BARRICADA: 3/5 • 100%</div>
           <div class="barricade-hp-track">
             <div id="barricade-hp-fill" class="barricade-hp-fill" style="width: 100%"></div>
           </div>
@@ -72,68 +114,142 @@
           <div id="interaction-hold-bar" class="hold-bar-fill"></div>
         </div>
       </div>
+
       <div id="pointer-hint" class="pointer-hint">
-        Clique na tela para capturar o mouse • [TAB] Mochila • [ESC] Pausa
+        CLIQUE PARA ASSUMIR CONTROLE • <kbd>TAB</kbd> MOCHILA • <kbd>K</kbd> HABILIDADES • <kbd>ESC</kbd> PAUSA
       </div>
     </div>
 
     <div id="hud-toast" class="hud-toast hidden"></div>
+    <div id="achievement-toast" class="achievement-toast hidden">
+      <div class="ach-icon">★</div>
+      <div>
+        <div id="ach-toast-tag" class="ach-tag">CONQUISTA DESBLOQUEADA</div>
+        <div id="ach-toast-title" class="ach-title">Primeiro Sangue</div>
+      </div>
+    </div>
 
+    <!-- CANTO INFERIOR ESQUERDO: Barras Inclinadas de Jogo + Icones Taticos -->
     <div class="hud-bottom-left">
-      <div class="stat-row">
-        <span id="lbl-health" class="stat-label">VIDA</span>
-        <div class="stat-bar">
-          <div id="bar-health" class="stat-fill health" style="width: 100%"></div>
-        </div>
-        <span id="val-health" class="stat-num">100</span>
+      <div class="status-alerts-row">
+        <span id="hud-bleeding-pill" class="alert-chip bleed hidden">🩸 HEMORRAGIA</span>
+        <span id="hud-adrenaline-pill" class="alert-chip adren hidden">⚡ ADRENALINA</span>
+        <span id="hud-gen-pill" class="alert-chip gen hidden">⚙ GERADOR ON</span>
       </div>
-      <div class="stat-row">
-        <span id="lbl-stamina" class="stat-label">STAMINA</span>
-        <div class="stat-bar">
-          <div id="bar-stamina" class="stat-fill stamina" style="width: 100%"></div>
+
+      <!-- Barra de Vida inclinada com Ghost Damage Trail branco -->
+      <div class="vital-row hp-row">
+        <span id="lbl-health" class="vital-glyph" title="Vida">✚</span>
+        <div class="vital-skew-track hp-track">
+          <div id="bar-health-ghost" class="vital-ghost-fill" style="width: 100%"></div>
+          <div id="bar-health" class="vital-fill health" style="width: 100%"></div>
         </div>
-        <span id="val-stamina" class="stat-num">100</span>
+        <span id="val-health" class="vital-num">100</span>
       </div>
-      <div class="mini-stats-grid">
-        <div class="mini-stat">
-          <span id="lbl-hunger">FOME</span>
-          <div class="mini-bar"><div id="bar-hunger" class="mini-fill hunger" style="width: 100%"></div></div>
+
+      <!-- Barra de Stamina inclinada -->
+      <div class="vital-row stam-row">
+        <span id="lbl-stamina" class="vital-glyph stam-glyph" title="Stamina">⚡</span>
+        <div class="vital-skew-track stam-track">
+          <div id="bar-stamina" class="vital-fill stamina" style="width: 100%"></div>
         </div>
-        <div class="mini-stat">
-          <span id="lbl-thirst">SEDE</span>
-          <div class="mini-bar"><div id="bar-thirst" class="mini-fill thirst" style="width: 100%"></div></div>
+        <span id="val-stamina" class="vital-num stam-num">100</span>
+      </div>
+
+      <!-- Micro-medidores taticos de Fome, Sede, Postura, Luz e Peso -->
+      <div class="survival-gauges-strip">
+        <div class="surv-gauge" title="Nutrição">
+          <span id="lbl-hunger" class="sg-icon">🥫</span>
+          <div class="sg-bar"><div id="bar-hunger" class="sg-fill hunger" style="width: 100%"></div></div>
         </div>
+        <div class="surv-gauge" title="Hidratação">
+          <span id="lbl-thirst" class="sg-icon">💧</span>
+          <div class="sg-bar"><div id="bar-thirst" class="sg-fill thirst" style="width: 100%"></div></div>
+        </div>
+        <span id="hud-stance" class="tactical-chip">EM PÉ</span>
+        <span id="hud-flashlight" class="tactical-chip"><kbd>F</kbd> OFF</span>
+        <span id="hud-weight-pill" class="tactical-chip">0.0/25kg</span>
       </div>
-      <div class="status-pills">
-        <span id="hud-stance" class="pill">EM PÉ</span>
-        <span id="hud-flashlight" class="pill">LANTERNA: OFF [F] (100%)</span>
-        <span id="hud-weight-pill" class="pill">PESO: 0.0/25.0 KG [TAB]</span>
-        <span id="hud-bleeding-pill" class="pill bleeding hidden">SANGRANDO!</span>
-      </div>
-      <div id="hud-light-exposure" class="light-exposure-row stealth">
-        LUZES: 1/7 • DETECÇÃO ZUMBI: FURTIVO (+6%)
+
+      <div id="hud-light-exposure" class="stealth-signature stealth">
+        ◉ ASSINATURA FURTIVA (+6%)
       </div>
     </div>
 
-    <!-- HOTBAR DE 6 SLOTS (CENTRO INFERIOR) -->
+    <!-- CENTRO INFERIOR: Cinturao Rapido de Armas e Utilitarios (1–6) -->
     <div class="hud-bottom-center">
-      <div id="hotbar-equipped-label" class="hotbar-equipped-label">MÃOS LIVRES • [TAB] MOCHILA</div>
+      <div id="hotbar-equipped-label" class="equipped-callsign">MÃOS LIVRES</div>
       <div id="hud-hotbar" class="hotbar-row"></div>
+      <div class="combat-key-hints">
+        <span><kbd>V</kbd> EMPURRAR</span>
+        <span><kbd>N</kbd> VISÃO IR</span>
+        <span><kbd>Q</kbd> USAR</span>
+        <span><kbd>K</kbd> PERKS</span>
+      </div>
     </div>
 
-    <!-- CONTADOR DE MUNIÇÃO / ARMA DE FOGO (CANTO INFERIOR DIREITO) -->
+    <!-- CANTO INFERIOR DIREITO: Leitor FPS de Municao / Arma -->
     <div id="hud-ammo-box" class="hud-ammo-box hidden">
+      <div id="hud-weapon-tag" class="hud-weapon-tag">PISTOLA 9MM</div>
       <div id="hud-ammo-main" class="hud-ammo-main">12 <span class="ammo-sep">/</span> 28</div>
-      <div id="hud-ammo-sub" class="hud-ammo-sub">[R] RECARREGAR</div>
+      <div id="hud-ammo-sub" class="hud-ammo-sub"><kbd>R</kbd> RECARREGAR</div>
+    </div>
+  </div>
+
+  <!-- MODAL DE HABILIDADES, DIARIOS & CONQUISTAS ([K]) -->
+  <div id="skills-modal" class="modal-backdrop hidden">
+    <div class="game-dialog wide-dialog">
+      <div class="dialog-header">
+        <div>
+          <div class="dialog-kicker">PROGRESSÃO DE SOBREVIVENTE // GDD 7.14</div>
+          <h2 id="skills-modal-title">HABILIDADES, DIÁRIOS &amp; CONQUISTAS</h2>
+        </div>
+        <div class="xp-summary-pill">
+          <span id="skills-lvl-label">NÍVEL 1</span>
+          <span class="osd-sep">•</span>
+          <span id="skills-sp-label" class="sp-highlight">0 PONTOS DISPONÍVEIS</span>
+        </div>
+      </div>
+
+      <div class="tab-bar">
+        <button id="tab-btn-perks" class="tab-btn active">HABILIDADES (PERKS)</button>
+        <button id="tab-btn-lore" class="tab-btn">DIÁRIOS ENCONTRADOS (0/5)</button>
+        <button id="tab-btn-ach" class="tab-btn">CONQUISTAS (0/8)</button>
+      </div>
+
+      <div id="tab-pane-perks" class="tab-pane">
+        <div id="perks-grid" class="perks-grid"></div>
+      </div>
+      <div id="tab-pane-lore" class="tab-pane hidden">
+        <div id="lore-list" class="lore-list"></div>
+      </div>
+      <div id="tab-pane-ach" class="tab-pane hidden">
+        <div id="ach-grid" class="ach-grid"></div>
+      </div>
+
+      <div class="dialog-footer">
+        <span id="skills-xp-detail" class="dialog-hint">Ganhe XP eliminando infectados, lendo diários e sobrevivendo até o amanhecer.</span>
+        <button id="btn-close-skills" class="game-btn primary">VOLTAR AO JOGO [K]</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LEITOR DE DIARIO / NOTA DE LORE -->
+  <div id="lore-reader-modal" class="modal-backdrop hidden">
+    <div class="lore-paper-sheet">
+      <div id="lore-paper-loc" class="lore-paper-loc">CABANA PRINCIPAL</div>
+      <h2 id="lore-paper-title">Registro #01</h2>
+      <p id="lore-paper-body" class="lore-paper-body"></p>
+      <button id="btn-close-lore" class="game-btn primary">GUARDAR NO DIÁRIO [E / ESC]</button>
     </div>
   </div>
 
   <!-- MODAL DE INVENTÁRIO / MOCHILA ([TAB] OU [I]) -->
   <div id="inventory-modal" class="modal-backdrop hidden">
-    <div class="menu-panel inv-panel">
+    <div class="game-dialog inv-panel">
       <div class="inv-header">
         <div>
-          <div class="panel-tag">INVENTÁRIO POR PESO &amp; RARIDADE</div>
+          <div class="dialog-kicker">EQUIPAMENTO TÁTICO &amp; SUPRIMENTOS</div>
           <h2 id="inv-title">MOCHILA DE SOBREVIVÊNCIA</h2>
         </div>
         <div class="inv-weight-box">
@@ -146,7 +262,7 @@
 
       <div class="inv-body-layout">
         <div class="inv-grids-col">
-          <div id="inv-hotbar-title" class="inv-section-label">ATALHOS RÁPIDOS (HOTBAR 1–6) — DUPLO CLIQUE P/ MOVER</div>
+          <div id="inv-hotbar-title" class="inv-section-label">CINTURÃO RÁPIDO (1–6) — DUPLO CLIQUE P/ MOVER</div>
           <div id="inv-hotbar-grid" class="inv-grid hotbar-grid"></div>
 
           <div id="inv-backpack-title" class="inv-section-label">COMPARTIMENTOS DA MOCHILA (18 SLOTS)</div>
@@ -155,7 +271,7 @@
 
         <div class="inv-inspector-col">
           <div id="inv-inspector-empty" class="inv-inspector-empty">
-            Selecione qualquer item na Hotbar ou na Mochila para inspecionar, consumir, mover, dividir ou largar no chão.
+            Selecione uma arma, munição, arremessável ou suprimento para inspecionar, usar, transferir ou largar.
           </div>
           <div id="inv-inspector-content" class="inv-inspector-content hidden">
             <div class="inv-item-head">
@@ -168,116 +284,178 @@
             </div>
             <p id="inv-insp-desc" class="inv-insp-desc"></p>
             <div class="inv-action-stack">
-              <button id="btn-inv-use" class="menu-btn primary">USAR / CONSUMIR [Q]</button>
-              <button id="btn-inv-transfer" class="menu-btn">MOVER P/ HOTBAR ↔ MOCHILA</button>
-              <button id="btn-inv-split" class="menu-btn">DIVIDIR (1/2)</button>
-              <button id="btn-inv-drop" class="menu-btn danger">LARGAR NO CHÃO [G]</button>
+              <button id="btn-inv-use" class="game-btn primary">USAR / EQUIPAR [Q]</button>
+              <button id="btn-inv-transfer" class="game-btn">MOVER HOTBAR ↔ MOCHILA</button>
+              <button id="btn-inv-split" class="game-btn">DIVIDIR PILHA (1/2)</button>
+              <button id="btn-inv-drop" class="game-btn danger">LARGAR NO CHÃO [G]</button>
             </div>
           </div>
         </div>
       </div>
 
       <div class="inv-footer">
-        <span>Dica: Segure <strong>[E]</strong> em janelas para pregar tábuas • <strong>[R]</strong> repara • Segure <strong>[X]</strong> arranca tábua</span>
-        <button id="btn-close-inventory" class="menu-btn">FECHAR [TAB]</button>
+        <span><kbd>E</kbd> Segurar prega tábuas • <kbd>V</kbd> Empurrão • <kbd>N</kbd> Visão IR • <kbd>K</kbd> Habilidades</span>
+        <button id="btn-close-inventory" class="game-btn">FECHAR [TAB]</button>
       </div>
     </div>
   </div>
 
   <!-- AVISO DE CONTEÚDO / GORE NA 1ª EXECUÇÃO -->
   <div id="gore-warning-modal" class="modal-backdrop hidden">
-    <div class="menu-panel warning-panel">
-      <div class="panel-tag">AVISO DE CONTEÚDO</div>
-      <h2>VIOLÊNCIA E TERROR DE SOBREVIVÊNCIA</h2>
+    <div class="game-dialog warning-panel">
+      <div class="dialog-kicker">CLASSIFICAÇÃO // TERROR DE SOBREVIVÊNCIA</div>
+      <h2>CONTEÚDO GRÁFICO &amp; ESCURIDÃO INTENSA</h2>
       <p>
-        Este jogo apresenta atmosfera opressiva, escuridão intensa e sistema configurável de violência gráfica (gore low-poly).
-        Você pode alterar essa preferência a qualquer momento nas Configurações.
+        Esta experiência utiliza câmera peitoral claustrofóbica, áudio binaural opressivo e desmembramento anatômico low-poly estilo PS2.
+        Você pode ativar ou desativar o gore a qualquer momento.
       </p>
       <div class="btn-group">
-        <button id="btn-gore-enable" class="menu-btn primary">MANTER GORE ATIVADO (PADRÃO)</button>
-        <button id="btn-gore-disable" class="menu-btn">DESATIVAR GORE</button>
+        <button id="btn-gore-enable" class="game-btn primary">MANTER GORE ATIVADO</button>
+        <button id="btn-gore-disable" class="game-btn">MODO SEM GORE</button>
       </div>
     </div>
   </div>
 
-  <!-- MENU PRINCIPAL -->
-  <div id="main-menu" class="modal-backdrop">
-    <div class="menu-panel">
-      <div class="panel-tag">BUILD 0.5.0 // ETAPA 5 — COOPERATIVO</div>
-      <h1 id="menu-title">NOITE NA MATA // BODYCAM PS2</h1>
-      <p id="menu-subtitle" class="subtitle">ETAPA 5 — COOPERATIVO &amp; SOBREVIVÊNCIA</p>
+  <!-- TELA DE TÍTULO ESTILO JOGO SURVIVAL HORROR PS2 (SOBRE A CÂMERA 3D AO VIVO) -->
+  <div id="main-menu" class="title-screen-backdrop">
+    <div class="title-cam-overlay">
+      <span class="rec-dot"></span> <span>CAM_EXT_04 // SINAL DE VIGILÂNCIA DA CABANA // 2026-11-27</span>
+    </div>
 
-      <div class="btn-stack">
-        <button id="btn-play-solo" class="menu-btn primary">JOGAR SOLO</button>
-        <button id="btn-multiplayer-info" class="menu-btn">MULTIPLAYER COOPERATIVO</button>
-        <button id="btn-open-settings" class="menu-btn">CONFIGURAÇÕES</button>
-        <button id="btn-open-controls" class="menu-btn">CONTROLES</button>
-        <button id="btn-open-credits" class="menu-btn">CRÉDITOS</button>
+    <div class="title-left-column">
+      <div class="brand-kicker">AXON TACTICAL ARCHIVE // BUILD 0.8.0</div>
+      <h1 id="menu-title" class="horror-logo">NOITE NA MATA</h1>
+      <p id="menu-subtitle" class="horror-subtitle">BODYCAM SURVIVAL HORROR // PS2 EDITION</p>
+
+      <!-- Seletor rapido de Dificuldade estilo jogo -->
+      <div class="difficulty-selector-block">
+        <div class="diff-header-row">
+          <span id="lbl-difficulty-title" class="diff-label">DIFICULDADE DA OPERAÇÃO</span>
+          <span id="menu-profile-badge" class="profile-rank-chip">NV. 1 • 0 ABATES</span>
+        </div>
+        <div id="difficulty-chips" class="diff-chips-row">
+          <button type="button" data-diff="EXPLORER" class="diff-chip">EXPLORADOR</button>
+          <button type="button" data-diff="SURVIVOR" class="diff-chip active">SOBREVIVENTE</button>
+          <button type="button" data-diff="NIGHTMARE" class="diff-chip">PESADELO</button>
+          <button type="button" data-diff="HARDCORE" class="diff-chip hardcore">HARDCORE</button>
+        </div>
+        <div id="diff-desc-line" class="diff-desc-line">Experiência equilibrada de terror e sobrevivência.</div>
       </div>
 
-      <div class="menu-footer">
-        <span>Ciclo Real: 5 min Dia / 10 min Noite</span>
-        <span>7 Classes Zumbi • IA A* • Armas &amp; Armadilhas</span>
+      <nav class="blade-nav" aria-label="Menu Principal">
+        <button id="btn-play-solo" class="blade-btn primary">
+          <span class="blade-arrow">▸</span>
+          <span class="blade-label">INICIAR SOBREVIVÊNCIA SOLO</span>
+        </button>
+        <button id="btn-multiplayer-info" class="blade-btn">
+          <span class="blade-arrow">▸</span>
+          <span class="blade-label">COOPERATIVO ONLINE (ATÉ 8 JOGADORES)</span>
+        </button>
+        <button id="btn-menu-skills" class="blade-btn">
+          <span class="blade-arrow">▸</span>
+          <span class="blade-label">HABILIDADES, DIÁRIOS &amp; CONQUISTAS</span>
+        </button>
+        <button id="btn-open-settings" class="blade-btn">
+          <span class="blade-arrow">▸</span>
+          <span class="blade-label">OPÇÕES DE VÍDEO, ÁUDIO &amp; LENTE</span>
+        </button>
+        <button id="btn-open-controls" class="blade-btn">
+          <span class="blade-arrow">▸</span>
+          <span class="blade-label">MANUAL TÁTICO DE CONTROLES</span>
+        </button>
+        <button id="btn-open-credits" class="blade-btn subtle">
+          <span class="blade-arrow">▸</span>
+          <span class="blade-label">ARQUIVO DA OPERAÇÃO / CRÉDITOS</span>
+        </button>
+      </nav>
+
+      <div class="title-telemetry-footer">
+        <span>5 MIN DIA // 10 MIN NOITE</span>
+        <span>•</span>
+        <span>GERADOR &amp; RÁDIO</span>
+        <span>•</span>
+        <span>VISÃO NOTURNA IR</span>
+        <span>•</span>
+        <span>RAGDOLL &amp; GORE ANATÔMICO</span>
       </div>
     </div>
   </div>
 
+  <!-- MODAL MULTIPLAYER COOPERATIVO (preserva todos os IDs #mp-* para rede e testes) -->
   <div id="multiplayer-modal" class="modal-backdrop hidden">
-    <div class="menu-panel wide">
-      <div class="panel-tag">REDE // COOPERATIVO</div>
-      <h2>SALA MULTIPLAYER</h2>
+    <div class="game-dialog wide-dialog">
+      <div class="dialog-kicker">REDE TÁTICA // ESQUADRÃO CO-OP</div>
+      <h2>OPERAÇÃO MULTIPLAYER</h2>
       <div class="settings-grid">
-        <label for="mp-name">Nome</label><input id="mp-name" type="text" maxlength="20" value="Sobrevivente" />
-        <label for="mp-code">Código da sala</label><input id="mp-code" type="text" maxlength="6" placeholder="6 caracteres" />
+        <label for="mp-name">Codinome</label><input id="mp-name" type="text" maxlength="20" value="Sobrevivente" />
+        <label for="mp-code">Código da Sala</label><input id="mp-code" type="text" maxlength="6" placeholder="6 caracteres" />
         <label for="mp-password">Senha (opcional)</label><input id="mp-password" type="password" maxlength="32" />
       </div>
-      <div class="btn-group"><button id="mp-create" class="menu-btn">CRIAR SALA</button><button id="mp-join" class="menu-btn">ENTRAR POR CÓDIGO</button></div>
-      <p id="mp-status" class="settings-note">Crie uma sala ou entre com o código de um amigo.</p>
-      <div id="mp-lobby" class="hidden">
-        <p id="mp-room-code"></p><ul id="mp-players"></ul>
-        <div class="btn-group"><button id="mp-ready" class="menu-btn">MARCAR PRONTO</button><button id="mp-start" class="menu-btn primary">INICIAR PARTIDA</button><button id="mp-enter" class="menu-btn primary hidden">ENTRAR NO JOGO</button></div>
-        <div id="mp-chat-log" class="mp-log" aria-live="polite"></div>
-        <div class="mp-chat-row"><input id="mp-chat-input" maxlength="200" placeholder="Mensagem para a sala" /><button id="mp-chat-send" class="menu-btn">ENVIAR</button></div>
+      <div class="btn-group">
+        <button id="mp-create" class="game-btn primary">CRIAR SALA</button>
+        <button id="mp-join" class="game-btn">ENTRAR POR CÓDIGO</button>
       </div>
-      <button id="mp-back" class="menu-btn">SAIR / VOLTAR</button>
+      <p id="mp-status" class="settings-note">Crie uma sala ou insira o código do anfitrião.</p>
+      <div id="mp-lobby" class="hidden">
+        <p id="mp-room-code" class="room-code-banner"></p>
+        <ul id="mp-players" class="mp-player-list"></ul>
+        <div class="btn-group">
+          <button id="mp-ready" class="game-btn">MARCAR PRONTO</button>
+          <button id="mp-start" class="game-btn primary">INICIAR PARTIDA</button>
+          <button id="mp-enter" class="game-btn primary hidden">ENTRAR NO JOGO</button>
+        </div>
+        <div id="mp-chat-log" class="mp-log" aria-live="polite"></div>
+        <div class="mp-chat-row">
+          <input id="mp-chat-input" maxlength="200" placeholder="Transmitir mensagem de rádio..." />
+          <button id="mp-chat-send" class="game-btn">TRANSMITIR</button>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <span>Sincronização em tempo real de zumbis, portas, barricadas e loot.</span>
+        <button id="mp-back" class="game-btn">VOLTAR</button>
+      </div>
     </div>
   </div>
-  <div id="mp-hud" class="hidden"><div id="mp-hud-log" aria-live="polite"></div><button id="mp-chat-open" class="menu-btn">CHAT</button></div>
+  <div id="mp-hud" class="hidden">
+    <div id="mp-hud-log" aria-live="polite"></div>
+    <button id="mp-chat-open" class="tactical-chip">RÁDIO CHAT [ENTER]</button>
+  </div>
 
   <!-- MENU DE PAUSA -->
   <div id="pause-menu" class="modal-backdrop hidden">
-    <div class="menu-panel">
-      <div class="panel-tag">JOGO PAUSADO</div>
-      <h2>PAUSA</h2>
-      <div class="btn-stack">
-        <button id="btn-resume" class="menu-btn primary">CONTINUAR PARTIDA</button>
-        <button id="btn-pause-skip-day" class="menu-btn">PULAR PARA A NOITE [T]</button>
-        <button id="btn-pause-settings" class="menu-btn">CONFIGURAÇÕES</button>
-        <button id="btn-pause-controls" class="menu-btn">CONTROLES</button>
-        <button id="btn-quit-menu" class="menu-btn danger">SAIR PARA O MENU</button>
+    <div class="game-dialog narrow-dialog">
+      <div class="dialog-kicker">GRAVAÇÃO EM ESPERA</div>
+      <h2>JOGO PAUSADO</h2>
+      <div class="blade-nav pause-nav">
+        <button id="btn-resume" class="blade-btn primary"><span class="blade-arrow">▸</span><span class="blade-label">RETOMAR TRANSMISSÃO</span></button>
+        <button id="btn-pause-skills" class="blade-btn"><span class="blade-arrow">▸</span><span class="blade-label">HABILIDADES &amp; DIÁRIOS [K]</span></button>
+        <button id="btn-pause-skip-day" class="blade-btn"><span class="blade-arrow">▸</span><span class="blade-label">AVANÇAR PARA O ANOITECER [T]</span></button>
+        <button id="btn-pause-settings" class="blade-btn"><span class="blade-arrow">▸</span><span class="blade-label">CONFIGURAÇÕES</span></button>
+        <button id="btn-pause-controls" class="blade-btn"><span class="blade-arrow">▸</span><span class="blade-label">CONTROLES</span></button>
+        <button id="btn-quit-menu" class="blade-btn danger"><span class="blade-arrow">▸</span><span class="blade-label">ENCERRAR SESSÃO</span></button>
       </div>
     </div>
   </div>
 
   <!-- MODAL DE CONFIGURAÇÕES -->
   <div id="settings-modal" class="modal-backdrop hidden">
-    <div class="menu-panel wide">
-      <div class="panel-tag">PREFERÊNCIAS DO SISTEMA</div>
+    <div class="game-dialog wide-dialog">
+      <div class="dialog-kicker">CALIBRAÇÃO ÓPTICA &amp; SISTEMA</div>
       <h2>CONFIGURAÇÕES</h2>
 
       <div class="settings-grid">
-        <label for="sel-preset">Qualidade / Resolução PS2</label>
+        <label for="sel-preset">Resolução Interna PS2</label>
         <select id="sel-preset">
-          <option value="LOW">Baixo (360p PS2)</option>
-          <option value="MEDIUM">Médio (480p PS2)</option>
-          <option value="HIGH">Alto (Nitidez Retrô)</option>
+          <option value="LOW">Baixo (360p — CRT Bruto)</option>
+          <option value="MEDIUM">Médio (480p — PS2 Nativo)</option>
+          <option value="HIGH">Alto (Nitidez Tática)</option>
         </select>
 
         <label for="rng-sens">Sensibilidade do Mouse (<span id="lbl-sens-val">1.0</span>)</label>
         <input id="rng-sens" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
 
-        <label for="rng-fov">Campo de Visão / FOV (<span id="lbl-fov-val">74</span>°)</label>
-        <input id="rng-fov" type="range" min="60" max="95" step="1" value="74" />
+        <label for="rng-fov">Campo de Visão / Lente (<span id="lbl-fov-val">76</span>°)</label>
+        <input id="rng-fov" type="range" min="60" max="95" step="1" value="76" />
 
         <label for="sel-lang">Idioma / Language</label>
         <select id="sel-lang">
@@ -285,98 +463,104 @@
           <option value="en">English</option>
         </select>
 
-        <label for="chk-bob">Movimentação Natural Bodycam (Head-Bob)</label>
+        <label for="chk-bob">Balanço Corporal Peitoral (Head-Bob)</label>
         <input id="chk-bob" type="checkbox" checked />
 
-        <label for="chk-bodycam">Efeitos de lente BODYCAM</label>
+        <label for="chk-bodycam">Lente Grande-Angular &amp; Glitch VHS Bodycam</label>
         <input id="chk-bodycam" type="checkbox" checked />
 
-        <label for="rng-volume">Volume geral (<span id="lbl-volume-val">80</span>%)</label>
+        <label for="rng-volume">Volume Master (<span id="lbl-volume-val">80</span>%)</label>
         <input id="rng-volume" type="range" min="0" max="100" step="5" value="80" />
 
-        <label for="chk-gore">Sistema de Violência (Gore)</label>
+        <label for="chk-gore">Desmembramento &amp; Gore Anatômico</label>
         <input id="chk-gore" type="checkbox" checked />
 
-        <label for="chk-fps">Mostrar Contador de FPS</label>
+        <label for="chk-fps">Telemetria de FPS no OSD</label>
         <input id="chk-fps" type="checkbox" checked />
 
-        <label for="inp-seed">Seed do Mundo (vazio = aleatória)</label>
+        <label for="inp-seed">Seed da Floresta (vazio = aleatória)</label>
         <input id="inp-seed" type="text" maxlength="20" placeholder="Ex: MATA-1999" />
       </div>
 
       <p class="settings-note">
-        Nota: Alterar o Preset de Vegetação ou a Seed aplica-se imediatamente na próxima partida iniciada; resolução interna, sensibilidade, FOV e idioma atualizam na hora.
+        Resolução, lente Bodycam, FOV, sensibilidade, áudio e idioma são aplicados instantaneamente.
       </p>
 
-      <div class="btn-group">
-        <button id="btn-save-settings" class="menu-btn primary">SALVAR E VOLTAR</button>
+      <div class="dialog-footer">
+        <span>Preferências salvas localmente no navegador.</span>
+        <button id="btn-save-settings" class="game-btn primary">APLICAR &amp; VOLTAR</button>
       </div>
     </div>
   </div>
 
   <!-- MODAL DE CONTROLES -->
   <div id="controls-modal" class="modal-backdrop hidden">
-    <div class="menu-panel wide">
-      <div class="panel-tag">MANUAL DE SOBREVIVÊNCIA — ETAPA 5</div>
-      <h2>CONTROLES &amp; INTERAÇÕES</h2>
-      <div class="controls-table">
-        <div><strong>WASD / Shift / Ctrl ou C</strong> — Mover • Correr • Agachar</div>
-        <div><strong>1–6 / Roda do Mouse</strong> — Selecionar arma, ferramenta, consumível ou armadilha</div>
-        <div><strong>Clique Esquerdo</strong> — Atirar • Atacar Corpo a Corpo • Posicionar Armadilha • Martelar</div>
-        <div><strong>R</strong> — Recarregar Arma de Fogo • Reparar Barricada • Recarga Rápida de Pilha</div>
-        <div><strong>Q / Clique Direito</strong> — Consumir Item (Beber, Comer, Enfaixar Sangramento, Adrenalina)</div>
-        <div><strong>E (Toque)</strong> — Pegar Loot • Rearmar Armadilha de Urso • Portas/Janelas/Luzes/Cama</div>
-        <div><strong>E (Segurar)</strong> — Pregar Tábua • Recolher Armadilha • Vasculhar Baú • Trancar Porta</div>
-        <div><strong>X (Segurar)</strong> — Arrancar Tábua • <strong>G</strong> — Largar Item • <strong>TAB</strong> — Mochila</div>
-        <div><strong>F</strong> — Lanterna • <strong>T</strong> — Pular Dia • <strong>P / Esc</strong> — Pausar</div>
+    <div class="game-dialog wide-dialog">
+      <div class="dialog-kicker">MANUAL DE CAMPO // AXON-BC03</div>
+      <h2>CONTROLES DE SOBREVIVÊNCIA</h2>
+      <div class="controls-grid-2col">
+        <div class="ctrl-item"><kbd>WASD</kbd> <span>Movimentar</span></div>
+        <div class="ctrl-item"><kbd>SHIFT</kbd> / <kbd>C</kbd> <span>Correr • Agachar</span></div>
+        <div class="ctrl-item"><kbd>MOUSE ESQ</kbd> <span>Atirar • Golpear • Arremessar</span></div>
+        <div class="ctrl-item"><kbd>V</kbd> <span>Empurrão Tático (afasta zumbis)</span></div>
+        <div class="ctrl-item"><kbd>F</kbd> / <kbd>N</kbd> <span>Lanterna • Visão Noturna IR</span></div>
+        <div class="ctrl-item"><kbd>R</kbd> <span>Recarregar • Reparar • Trocar Pilha</span></div>
+        <div class="ctrl-item"><kbd>E</kbd> (Toque) <span>Loot • Portas • Gerador • Rádio • Notas</span></div>
+        <div class="ctrl-item"><kbd>E</kbd> (Segurar) <span>Pregar Tábua • Trancar • Baús</span></div>
+        <div class="ctrl-item"><kbd>X</kbd> (Segurar) <span>Arrancar Tábua de Barricada</span></div>
+        <div class="ctrl-item"><kbd>Q</kbd> / <kbd>DIR</kbd> <span>Usar Consumível / Armar Armadilha</span></div>
+        <div class="ctrl-item"><kbd>TAB</kbd> / <kbd>G</kbd> <span>Mochila • Largar Item Ativo</span></div>
+        <div class="ctrl-item"><kbd>K</kbd> / <kbd>T</kbd> <span>Habilidades &amp; Diários • Pular Dia</span></div>
       </div>
-      <div class="btn-group">
-        <button id="btn-close-controls" class="menu-btn primary">FECHAR</button>
+      <div class="dialog-footer">
+        <span>Dica: O Gerador na lateral da cabana mantém as luzes acesas no Apagão e recarrega sua bateria!</span>
+        <button id="btn-close-controls" class="game-btn primary">ENTENDIDO</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL DE INFORMAÇÃO (MULTIPLAYER / CRÉDITOS) -->
+  <!-- MODAL DE INFORMAÇÃO / CRÉDITOS -->
   <div id="info-modal" class="modal-backdrop hidden">
-    <div class="menu-panel">
-      <div id="info-modal-tag" class="panel-tag">INFORMAÇÃO</div>
+    <div class="game-dialog">
+      <div id="info-modal-tag" class="dialog-kicker">ARQUIVO CONFIDENCIAL</div>
       <h2 id="info-modal-title">DETALHES</h2>
       <div id="info-modal-body" class="info-body"></div>
-      <div class="btn-group">
-        <button id="btn-close-info" class="menu-btn primary">FECHAR</button>
+      <div class="dialog-footer">
+        <span></span>
+        <button id="btn-close-info" class="game-btn primary">FECHAR</button>
       </div>
     </div>
   </div>
 
   <!-- TELA DE AMANHECER / VITÓRIA -->
   <div id="dawn-screen" class="modal-backdrop hidden">
-    <div class="menu-panel">
-      <div class="panel-tag">SOBREVIVÊNCIA CONCLUÍDA</div>
-      <h2 id="dawn-title">AMANHECER ALCANÇADO</h2>
-      <p id="dawn-subtitle">Você sobreviveu aos 10 minutos de escuridão.</p>
-      <div id="dawn-stats" class="info-body"></div>
-      <div class="btn-stack">
-        <button id="btn-continue-endless" class="menu-btn primary">CONTINUAR (MODO INFINITO)</button>
-        <button id="btn-dawn-menu" class="menu-btn">SAIR PARA O MENU</button>
+    <div class="game-dialog">
+      <div class="dialog-kicker">TRANSMISSÃO PRESERVADA // +XP BÔNUS</div>
+      <h2 id="dawn-title" class="dawn-heading">AMANHECER ALCANÇADO</h2>
+      <p id="dawn-subtitle">Os primeiros raios de sol dissipam a horda na mata.</p>
+      <div id="dawn-stats" class="info-body stats-recap"></div>
+      <div class="btn-group">
+        <button id="btn-continue-endless" class="game-btn primary">CONTINUAR SOBREVIVENDO (PRÓXIMO DIA)</button>
+        <button id="btn-dawn-menu" class="game-btn">RETORNAR AO MENU</button>
       </div>
     </div>
   </div>
 
   <!-- TELA DE MORTE / GAME OVER -->
   <div id="death-screen" class="modal-backdrop death-backdrop hidden">
-    <div class="menu-panel death-panel">
-      <div class="panel-tag death-tag">SINAL VITAL PERDIDO // AXON-BC01</div>
-      <h2 id="death-title">VOCÊ MORREU</h2>
-      <p id="death-subtitle">Seu sinal vital cessou na escuridão da floresta.</p>
-      <div id="death-stats" class="info-body"></div>
-      <div class="btn-stack">
-        <button id="btn-retry-run" class="menu-btn primary">TENTAR NOVAMENTE</button>
-        <button id="btn-death-menu" class="menu-btn danger">VOLTAR AO MENU</button>
+    <div class="game-dialog death-panel">
+      <div class="dialog-kicker death-tag">● SINAL PERDIDO // AXON-BC03 GRAVAÇÃO ENCERRADA</div>
+      <h2 id="death-title" class="death-heading">VOCÊ MORREU</h2>
+      <p id="death-subtitle">A gravação da sua câmera corporal foi recuperada entre os destroços.</p>
+      <div id="death-stats" class="info-body stats-recap"></div>
+      <div class="btn-group">
+        <button id="btn-retry-run" class="game-btn primary">NOVA TENTATIVA</button>
+        <button id="btn-death-menu" class="game-btn danger">MENU PRINCIPAL</button>
       </div>
     </div>
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="./js/main.js?v=0.3.0"></script>
+  <script type="module" src="./js/main.js"></script>
 </body>
 </html>

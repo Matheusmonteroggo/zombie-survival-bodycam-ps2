@@ -7,9 +7,10 @@ Jogo solo com uma primeira implementação cooperativa online, floresta e cabana
 Requer Node.js 18 ou superior; depois de instalar as dependências, não é necessário acessar uma CDN.
 
 ```sh
-npm install
 npm start
 ```
+
+Se `node_modules` ainda não existir, o `npm start` instala as dependências automaticamente antes de subir o servidor. Para instalar manualmente, use `npm install`.
 
 Abra `http://localhost:3000`. Na prévia do Arena, compartilhe a URL pública da prévia com os outros jogadores; `localhost` de outra pessoa não aponta para seu computador. Fora da prévia, outros computadores precisam acessar o endereço público ou de rede do servidor. O áudio é ativado ao iniciar a partida.
 
@@ -41,6 +42,17 @@ npm test
 
 Os testes incluem quatro clientes Socket.IO reais para salas, senha, prontidão, chat/protocolo, voto, coleta e reconexão; um controlador cliente simulado para replicação de zumbis e dano; gore localizado, limites de efeitos, desligamento do gore, ragdoll e limpeza da física, modelos e ciclo noturno. O teste do compositor não renderiza WebGL; módulos de teste do Node podem exibir um aviso experimental. Não substituem um teste visual completo em navegadores e conexões reais.
 
+## Deploy no Fly.io
+
+O projeto inclui `Dockerfile` e `fly.toml` prontos para o Fly.io, com a máquina primária em São Paulo (`gru`).
+
+```sh
+fly launch --no-deploy
+fly deploy
+```
+
+A aplicação fica em `https://zombie-survival-bodycam-ps2.fly.dev`. O health check usa `GET /api/health`; a máquina é suspensa quando fica ociosa e acorda na primeira conexão.
+
 ## Pendências em relação ao GDD
 
-Esta versão ainda **não implementa todo o GDD**. Além das limitações cooperativas acima, faltam sistemas completos de progressão persistente (XP, níveis, habilidades, conquistas e skins), hardcore e diversos extras como NPCs, lore/diários, rádio, gerador e eventos especiais. O modo solo ainda utiliza o servidor local para servir os arquivos; não funciona abrindo o HTML diretamente. Áudio e gore são procedurais e estilizados, não gravações ou simulação anatômica realista.
+Esta versão ainda **não implementa todo o GDD**. Além das limitações cooperativas acima, faltam NPCs, progressão persistente entre partidas (XP, níveis, perks, conquistas e diários ficam apenas na sessão do navegador) e a seleção de skins. O modo solo ainda utiliza o servidor local para servir os arquivos; não funciona abrindo o HTML diretamente. Áudio e gore são procedurais e estilizados, não gravações ou simulação anatômica realista.

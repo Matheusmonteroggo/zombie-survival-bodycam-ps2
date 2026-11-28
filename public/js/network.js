@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ZOMBIE_CLASSES } from './zombies.js?v=0.3.0';
+import { ZOMBIE_CLASSES } from './zombies.js';
 
 // Coop inicial: servidor mantem sala/claims; host simula IA. Nao e anti-cheat autoritativo.
 export class NetworkManager {
@@ -43,7 +43,7 @@ export class NetworkManager {
     socket.on('game:claimed', id => this.removeClaim(id));
     socket.on('game:object', obj => this.applyObject(obj));
     socket.on('game:attack', hit => { if (this.active && this.game.state === 'PLAYING') this.game.player.takeDamage(hit.damage, { source: hit.source, bleedChance: 0.2 }); });
-    socket.on('game:hit', hit => { if (!this.active || !this.isHost) return; const z = this.game.zombies.zombies.find(z => z.id === hit.id); if (!z) return; this.game.combat.woundNearestPart(z, z.position.clone().add(new THREE.Vector3(0, 1, 1)), [hit.zone], hit.axe ? 'cut' : 'bullet'); this.game.zombies.damageZombie(hit.id, hit.amount, { hitZone: hit.zone, canSever: hit.axe }); });
+    socket.on('game:hit', hit => { if (!this.active || !this.isHost) return; const z = this.game.zombies.zombies.find(z => z.id === hit.id); if (!z) return; this.game.combat.woundNearestPart(z, z.position.clone().add(new THREE.Vector3(0, 1, 1)), [hit.zone], hit.axe ? 'cut' : 'bullet'); this.game.zombies.damageZombie(hit.id, hit.amount, { hitZone: hit.zone, canSever: hit.axe, allowLiveSever: true }); });
     return true;
   }
   join(event) {
@@ -113,7 +113,7 @@ export class NetworkManager {
       this.sendTimer = .12; const p = this.game.player;
       this.socket.emit('game:move', { x:p.position.x, y:p.position.y, z:p.position.z, yaw:p.yaw, dead:p.isDead, crouching:p.isCrouching, bleeding:p.isBleeding, flashlight:p.flashlightOn });
       if (this.isHost) this.socket.emit('game:world', { phase:this.game.environment.phase, elapsed:this.game.environment.phaseElapsed, day:this.game.environment.dayNumber, wave:this.game.zombies.waveNumber,
-        zombies:this.game.zombies.zombies.map(z => ({ id:z.id, cls:z.classKey, x:z.position.x, y:z.position.y, z:z.position.z, yaw:z.yaw, hp:z.hp, state:z.state })) });
+        zombies:this.game.zombies.zombies.map(z => ({ id:z.id, cls:z.classKey, x:z.position.x, y:z.position.y, z:z.position.z, yaw:z.yaw, hp:z.hp, state:z.state, fc:z.forcedCrawler ? 1 : 0, sv:z.severedLive })) });
     }
     if (this.objectTimer <= 0) { this.objectTimer = .5; this.sendObjects(); }
     if (!this.isHost) for (const z of this.game.zombies.zombies) this.game.zombies.animateZombieRig(z, dt, z.state === 'CHASE' ? z.cfg.speed * .6 : 0, z.position.distanceTo(this.game.player.position));
@@ -129,6 +129,8 @@ export class NetworkManager {
       if (!z) z = this.game.zombies.spawnZombie(data.cls, new THREE.Vector3(data.x,data.y,data.z), { networkId: data.id });
       if (!z) continue;
       z.position.set(data.x,data.y,data.z); z.yaw = data.yaw; z.rig.root.rotation.y = data.yaw; z.hp = data.hp; z.state = data.state;
+      if (data.fc) z.forcedCrawler = true;
+      if (data.sv && typeof data.sv === 'object') { for (const k of ['leftLeg','rightLeg','leftArm','rightArm']) if (data.sv[k] && !z.severedLive[k]) this.game.zombies.severLiveLimb(z, k); }
     }
     for (const z of [...this.game.zombies.zombies]) if (!ids.has(z.id)) this.game.zombies.killZombie(z, { isHeadshot:false, knockDir:new THREE.Vector3(0,0,1) });
   }

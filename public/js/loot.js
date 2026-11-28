@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ITEMS, RARITY_TIERS, createItemMesh3D } from './items.js?v=0.3.0';
-import { applyBoxWorldUVs } from './utils.js?v=0.3.0';
+import { ITEMS, RARITY_TIERS, createItemMesh3D } from './items.js';
+import { applyBoxWorldUVs } from './utils.js';
 
 const LOOT_POOLS = {
   cabin_living: [
@@ -35,39 +35,43 @@ const LOOT_POOLS = {
     { itemId: 'adrenaline', min: 1, max: 1, weight: 10 }
   ],
   cabin_basement: [
-    { itemId: 'plank', min: 2, max: 4, weight: 24 },
-    { itemId: 'nails', min: 6, max: 12, weight: 20 },
-    { itemId: 'bear_trap', min: 1, max: 2, weight: 16 },
-    { itemId: 'spike_trap', min: 1, max: 2, weight: 14 },
-    { itemId: 'crowbar', min: 1, max: 1, weight: 10 },
-    { itemId: 'scrap', min: 2, max: 3, weight: 8 },
+    { itemId: 'plank', min: 2, max: 4, weight: 22 },
+    { itemId: 'nails', min: 6, max: 12, weight: 18 },
+    { itemId: 'bear_trap', min: 1, max: 2, weight: 14 },
+    { itemId: 'spike_trap', min: 1, max: 2, weight: 12 },
+    { itemId: 'fuel_can', min: 1, max: 1, weight: 12 },
+    { itemId: 'nail_bat', min: 1, max: 1, weight: 8 },
+    { itemId: 'crowbar', min: 1, max: 1, weight: 8 },
     { itemId: 'heavy_battery', min: 1, max: 1, weight: 4 },
     { itemId: 'fire_axe', min: 1, max: 1, weight: 4 }
   ],
   cabin_attic: [
-    { itemId: 'plank', min: 2, max: 3, weight: 16 },
-    { itemId: 'ammo_shells', min: 5, max: 10, weight: 18 },
-    { itemId: 'ammo_9mm', min: 12, max: 22, weight: 18 },
-    { itemId: 'ammo_rifle', min: 5, max: 10, weight: 14 },
-    { itemId: 'medkit', min: 1, max: 1, weight: 12 },
-    { itemId: 'smg_9mm', min: 1, max: 1, weight: 8 },
-    { itemId: 'shotgun_12g', min: 1, max: 1, weight: 5 },
-    { itemId: 'hunting_rifle', min: 1, max: 1, weight: 5 },
-    { itemId: 'trauma_kit', min: 1, max: 1, weight: 4 }
+    { itemId: 'plank', min: 2, max: 3, weight: 14 },
+    { itemId: 'ammo_shells', min: 5, max: 10, weight: 16 },
+    { itemId: 'ammo_9mm', min: 12, max: 22, weight: 16 },
+    { itemId: 'ammo_rifle', min: 5, max: 10, weight: 12 },
+    { itemId: 'molotov', min: 1, max: 2, weight: 10 },
+    { itemId: 'frag_grenade', min: 1, max: 2, weight: 8 },
+    { itemId: 'medkit', min: 1, max: 1, weight: 10 },
+    { itemId: 'smg_9mm', min: 1, max: 1, weight: 6 },
+    { itemId: 'shotgun_12g', min: 1, max: 1, weight: 4 },
+    { itemId: 'hunting_rifle', min: 1, max: 1, weight: 4 }
   ],
   poi_high_tier: [
-    { itemId: 'ammo_9mm', min: 14, max: 26, weight: 15 },
-    { itemId: 'ammo_shells', min: 6, max: 12, weight: 12 },
-    { itemId: 'ammo_rifle', min: 6, max: 12, weight: 12 },
-    { itemId: 'bear_trap', min: 1, max: 2, weight: 10 },
-    { itemId: 'spike_trap', min: 1, max: 2, weight: 10 },
-    { itemId: 'mre', min: 1, max: 2, weight: 9 },
-    { itemId: 'medkit', min: 1, max: 1, weight: 9 },
-    { itemId: 'adrenaline', min: 1, max: 1, weight: 7 },
-    { itemId: 'smg_9mm', min: 1, max: 1, weight: 6 },
-    { itemId: 'hunting_rifle', min: 1, max: 1, weight: 5 },
+    { itemId: 'ammo_9mm', min: 14, max: 26, weight: 14 },
+    { itemId: 'ammo_shells', min: 6, max: 12, weight: 11 },
+    { itemId: 'ammo_rifle', min: 6, max: 12, weight: 10 },
+    { itemId: 'molotov', min: 1, max: 2, weight: 10 },
+    { itemId: 'frag_grenade', min: 1, max: 2, weight: 8 },
+    { itemId: 'fuel_can', min: 1, max: 1, weight: 9 },
+    { itemId: 'machete', min: 1, max: 1, weight: 7 },
+    { itemId: 'bear_trap', min: 1, max: 2, weight: 8 },
+    { itemId: 'mre', min: 1, max: 2, weight: 7 },
+    { itemId: 'medkit', min: 1, max: 1, weight: 7 },
+    { itemId: 'adrenaline', min: 1, max: 1, weight: 5 },
+    { itemId: 'smg_9mm', min: 1, max: 1, weight: 5 },
     { itemId: 'shotgun_12g', min: 1, max: 1, weight: 3 },
-    { itemId: 'trauma_kit', min: 1, max: 1, weight: 2 }
+    { itemId: 'trauma_kit', min: 1, max: 1, weight: 3 }
   ]
 };
 
@@ -87,6 +91,7 @@ export class LootManager {
     this.containers = [];
     this.interactables = [];
     this.splinters = [];
+    this.supplyDrops = [];
     this.timeAcc = 0;
 
     this.hitboxMat = new THREE.MeshBasicMaterial({ visible: false });
@@ -144,12 +149,20 @@ export class LootManager {
       case 'crowbar':
       case 'fire_axe':
       case 'combat_knife':
+      case 'nail_bat':
+      case 'machete':
       case 'shotgun_12g':
       case 'pistol_9mm':
       case 'smg_9mm':
       case 'hunting_rifle':
       case 'adrenaline':
         return 0.024;
+      case 'fuel_can':
+        return 0.125;
+      case 'molotov':
+        return 0.10;
+      case 'frag_grenade':
+        return 0.055;
       case 'water':
         return 0.105;
       case 'energy_drink':
@@ -191,6 +204,8 @@ export class LootManager {
         'crowbar',
         'fire_axe',
         'combat_knife',
+        'nail_bat',
+        'machete',
         'adrenaline',
         'pistol_9mm',
         'smg_9mm',
@@ -382,9 +397,13 @@ export class LootManager {
     const bathRoll = this.rollFromPool('cabin_bathroom');
     this.spawnPickup({ ...bathRoll, x: 0.85, y: 0.0, z: -3.25 });
 
-    // Porao: armas brancas detalhadas (Pe de Cabra + Machado de Incendio) + bateria industrial + tabuas
+    // Porao: armas brancas detalhadas (Pe de Cabra + Machado de Incendio) + Galao de Gasolina + bateria industrial
     this.spawnPickup({ itemId: 'crowbar', count: 1, x: -0.55, y: -1.75, z: -2.75, rotY: 0.4 });
     this.spawnPickup({ itemId: 'fire_axe', count: 1, x: 1.15, y: -2.60, z: 1.85, rotY: -0.55 });
+    this.spawnPickup({ itemId: 'fuel_can', count: 1, x: -2.85, y: -2.60, z: -2.15, rotY: 0.3, layFlat: false });
+    this.spawnPickup({ itemId: 'nail_bat', count: 1, x: 3.15, y: 0.0, z: 4.15, rotY: -0.35 });
+    this.spawnPickup({ itemId: 'molotov', count: 2, x: 4.95, y: 0.93, z: -0.55, layFlat: false });
+    this.spawnPickup({ itemId: 'frag_grenade', count: 2, x: -2.55, y: 3.75, z: -3.10, layFlat: false });
     this.spawnPickup({ itemId: 'heavy_battery', count: 1, x: -0.95, y: -1.75, z: -2.98 });
     this.spawnPickup({ itemId: 'plank', count: 3, x: 2.15, y: -2.60, z: -1.15, rotY: 0.8 });
     this.spawnPickup({ itemId: 'nails', count: 8, x: -0.62, y: -1.75, z: -3.12 });
@@ -549,5 +568,167 @@ export class LootManager {
       sp.mesh.rotation.y += sp.rotVel.y * dt;
       sp.mesh.rotation.z += sp.rotVel.z * dt;
     }
+
+    // Quedas de suprimentos aereas com paraquedas e sinalizador de fumaca vermelha
+    for (let i = this.supplyDrops.length - 1; i >= 0; i--) {
+      const sd = this.supplyDrops[i];
+      if (!sd.landed) {
+        sd.currentY = Math.max(sd.groundY, sd.currentY - dt * 4.4);
+        sd.dropRoot.position.y = sd.currentY;
+        sd.chuteGroup.rotation.y += dt * 0.6;
+        if (sd.currentY <= sd.groundY + 0.01) {
+          sd.landed = true;
+          sd.chuteGroup.visible = false;
+          if (sd.onLanded) sd.onLanded(new THREE.Vector3(sd.x, sd.groundY, sd.z));
+        }
+      } else {
+        sd.flareLife -= dt;
+        if (sd.flareLight) {
+          sd.flareLight.intensity = sd.flareLife > 0 ? 3.2 + Math.sin(this.timeAcc * 22) * 0.85 : 0;
+        }
+        if (sd.flareLife > 0) {
+          sd.smokeTimer -= dt;
+          if (sd.smokeTimer <= 0) {
+            sd.smokeTimer = 0.22;
+            const puff = new THREE.Mesh(
+              new THREE.DodecahedronGeometry(0.18, 0),
+              sd.smokeMat
+            );
+            puff.position.set(sd.x + 0.52, sd.groundY + 0.22, sd.z + 0.35);
+            this.group.add(puff);
+            sd.puffs.push({ mesh: puff, life: 2.6 });
+          }
+        }
+      }
+      for (let pIdx = sd.puffs.length - 1; pIdx >= 0; pIdx--) {
+        const pf = sd.puffs[pIdx];
+        pf.life -= dt;
+        if (pf.life <= 0) {
+          this.group.remove(pf.mesh);
+          sd.puffs.splice(pIdx, 1);
+          continue;
+        }
+        pf.mesh.position.y += dt * 1.35;
+        pf.mesh.position.x += Math.sin(this.timeAcc * 2 + pIdx) * dt * 0.25;
+        pf.mesh.scale.addScalar(dt * 0.55);
+      }
+    }
+  }
+
+  spawnSupplyDrop(x, z, onLanded = null) {
+    const groundY = this.environment ? this.environment.getTerrainHeight(x, z) : 0;
+    const startY = groundY + 22.0;
+
+    const dropRoot = new THREE.Group();
+    dropRoot.position.set(x, startY, z);
+    this.group.add(dropRoot);
+
+    // Caixote militar verde-oliva com faixas amarelas e sinalizador vermelho
+    const oliveMat = new THREE.MeshStandardMaterial({
+      map: this.textures.paintedEnamel,
+      color: 0x43523b,
+      roughness: 0.72,
+      flatShading: true
+    });
+    const stripeMat = new THREE.MeshStandardMaterial({
+      color: 0xe6b83c,
+      roughness: 0.5,
+      flatShading: true
+    });
+    const crateBody = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.58, 0.68), oliveMat);
+    crateBody.position.y = 0.29;
+    const lidPivot = new THREE.Group();
+    lidPivot.position.set(0, 0.58, -0.34);
+    const crateLid = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.08, 0.72), oliveMat);
+    crateLid.position.set(0, 0.04, 0.34);
+    lidPivot.add(crateLid);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.10, 0.70), stripeMat);
+    stripe.position.y = 0.32;
+    dropRoot.add(crateBody, lidPivot, stripe);
+
+    // Cupula do paraquedas militar
+    const chuteGroup = new THREE.Group();
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: 0x6e785c,
+      side: THREE.DoubleSide,
+      roughness: 0.9,
+      flatShading: true
+    });
+    const canopy = new THREE.Mesh(
+      new THREE.SphereGeometry(1.75, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      canopyMat
+    );
+    canopy.position.y = 3.2;
+    chuteGroup.add(canopy);
+    for (const [rx, rz] of [[-0.4, -0.3], [0.4, -0.3], [-0.4, 0.3], [0.4, 0.3]]) {
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 3.0, 4), this.containerMetalMat);
+      cord.position.set(rx * 1.4, 1.85, rz * 1.4);
+      cord.rotation.set(rz * 0.32, 0, -rx * 0.32);
+      chuteGroup.add(cord);
+    }
+    dropRoot.add(chuteGroup);
+
+    // Sinalizador vermelho no chao ao lado do caixote
+    const flareStick = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.03, 0.22, 6),
+      new THREE.MeshBasicMaterial({ color: 0xff3b2f })
+    );
+    flareStick.position.set(0.52, 0.08, 0.35);
+    flareStick.rotation.z = 0.45;
+    dropRoot.add(flareStick);
+
+    const flareLight = new THREE.PointLight(0xff3828, 3.4, 18, 1.6);
+    flareLight.position.set(0.52, 0.35, 0.35);
+    dropRoot.add(flareLight);
+
+    const smokeMat = new THREE.MeshBasicMaterial({
+      color: 0xd9382e,
+      transparent: true,
+      opacity: 0.48
+    });
+
+    const itemsInside = [
+      { itemId: 'ammo_9mm', count: 24 },
+      { itemId: 'ammo_shells', count: 10 },
+      { itemId: 'medkit', count: 1 },
+      { itemId: 'frag_grenade', count: 2 },
+      { itemId: 'molotov', count: 2 },
+      this.rollFromPool('poi_high_tier')
+    ];
+
+    const containerObj = {
+      id: `airdrop_${this.supplyDrops.length + 1}`,
+      labelPt: 'SUPRIMENTO AÉREO MILITAR',
+      labelEn: 'MILITARY AIRDROP CRATE',
+      group: dropRoot,
+      lidPivot,
+      searched: false,
+      openProgress: 0,
+      itemsInside
+    };
+    this.containers.push(containerObj);
+    this.interactables.push({
+      type: 'container',
+      container: containerObj,
+      meshes: [crateBody, crateLid, stripe]
+    });
+
+    const sd = {
+      x,
+      z,
+      groundY,
+      currentY: startY,
+      landed: false,
+      flareLife: 95,
+      smokeTimer: 0.1,
+      dropRoot,
+      chuteGroup,
+      flareLight,
+      smokeMat,
+      puffs: [],
+      onLanded
+    };
+    this.supplyDrops.push(sd);
+    return sd;
   }
 }
