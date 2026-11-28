@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NOITE NA MATA — BODYCAM SURVIVAL PS2</title>
-  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./style.css?v=1.4.3" />
   <script type="importmap">
     {
       "imports": {
@@ -23,6 +23,48 @@
     <div id="ir-vision-overlay" class="hidden" aria-hidden="true"></div>
     <div id="ps2-scanline-overlay" aria-hidden="true"></div>
     <div id="vignette-overlay" aria-hidden="true"></div>
+  </div>
+
+  <!-- TELA DE CARREGAMENTO ESTILO PS2 / BODYCAM VHS (§7.8) -->
+  <div id="loading-screen" class="loading-screen">
+    <div class="loading-box">
+      <div class="loading-kicker">MEMORY CARD (PS2) // AXON-BC03 BOOT</div>
+      <h2 id="loading-title">SINCRONIZANDO FITA TÁTICA...</h2>
+      <div class="loading-bar-track">
+        <div id="loading-bar-fill" class="loading-bar-fill" style="width: 35%"></div>
+      </div>
+      <p id="loading-tip" class="loading-tip">
+        DICA: Reforce barricadas com Arame Farpado e visite o Sargento Elias no sótão da cabana.
+      </p>
+    </div>
+  </div>
+
+  <!-- PLACAR TÁTICO CO-OP / OPERAÇÃO ([TAB] EM CO-OP OU [F1]) (§7.13) -->
+  <div id="scoreboard-overlay" class="scoreboard-overlay hidden">
+    <div class="scoreboard-panel">
+      <div class="scoreboard-head">
+        <span class="dialog-kicker">ESQUADRÃO AXON // TELEMETRIA EM TEMPO REAL</span>
+        <span id="scoreboard-room-meta" class="scoreboard-meta">SOLO // SOBREVIVENTE</span>
+      </div>
+      <table class="scoreboard-table">
+        <thead>
+          <tr>
+            <th>OPERADOR</th>
+            <th>STATUS</th>
+            <th>ABATES</th>
+            <th>MORTES</th>
+            <th>REVIVES</th>
+            <th>PING</th>
+          </tr>
+        </thead>
+        <tbody id="scoreboard-tbody"></tbody>
+      </table>
+      <div class="scoreboard-foot">
+        <span><kbd>I</kbd> Abrir Mochila</span>
+        <span><kbd>SEGURE E</kbd> Reanimar Aliado Abatido</span>
+        <span><kbd>ENTER</kbd> Rádio Chat</span>
+      </div>
+    </div>
   </div>
 
   <!-- HUD DIEGETICO DE JOGO (BODYCAM OSD + SURVIVAL HORROR) -->
@@ -68,6 +110,7 @@
       </div>
       <div id="hud-event-pill" class="event-active-pill hidden">TEMPESTADE ELÉTRICA</div>
       <div id="hud-wave-banner" class="wave-alert-banner hidden">ONDA NOTURNA I</div>
+      <div id="hud-downed-banner" class="downed-alert-banner hidden">⚠ ABATIDO — SANGRANDO (35s) — AGUARDE SOCORRO!</div>
     </div>
 
     <!-- CANTO SUPERIOR DIREITO: Relogio de Ciclo + Nivel/XP -->
@@ -87,6 +130,45 @@
       <div class="hud-Sub-telemetry">
         <span id="hud-kills-badge">ABATES 0 • ATIVOS 0</span>
         <span id="hud-skip-hint" class="skip-key-hint"><kbd>T</kbd> Anoitecer</span>
+      </div>
+    </div>
+
+    <!-- LUNETA TÁTICA MIL-DOT DO RIFLE DE CAÇA (.308) -->
+    <div id="rifle-scope-overlay" class="rifle-scope-overlay hidden" aria-hidden="true">
+      <div class="scope-optic-tube">
+        <div class="scope-lens-glare"></div>
+        <svg class="scope-reticle-svg" viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+          <!-- Fios externos gravados na lente -->
+          <line x1="0" y1="200" x2="132" y2="200" class="scope-bar-heavy" />
+          <line x1="268" y1="200" x2="400" y2="200" class="scope-bar-heavy" />
+          <line x1="200" y1="268" x2="200" y2="400" class="scope-bar-heavy" />
+          <line x1="200" y1="0" x2="200" y2="132" class="scope-bar-thin" />
+          <!-- Cruz fina interna Mil-Dot -->
+          <line x1="132" y1="200" x2="191" y2="200" class="scope-bar-thin" />
+          <line x1="209" y1="200" x2="268" y2="200" class="scope-bar-thin" />
+          <line x1="200" y1="132" x2="200" y2="191" class="scope-bar-thin" />
+          <line x1="200" y1="209" x2="200" y2="268" class="scope-bar-thin" />
+          <!-- Marcas de queda balistica (100m / 200m / 300m) -->
+          <line x1="194" y1="224" x2="206" y2="224" class="scope-stadia" />
+          <line x1="191" y1="242" x2="209" y2="242" class="scope-stadia" />
+          <line x1="188" y1="260" x2="212" y2="260" class="scope-stadia" />
+          <!-- Mil-dots horizontais iluminados -->
+          <circle cx="156" cy="200" r="1.7" class="scope-mildot" />
+          <circle cx="174" cy="200" r="1.7" class="scope-mildot" />
+          <circle cx="226" cy="200" r="1.7" class="scope-mildot" />
+          <circle cx="244" cy="200" r="1.7" class="scope-mildot" />
+          <circle cx="200" cy="174" r="1.7" class="scope-mildot" />
+          <!-- Chevron central iluminado de alta visibilidade noturna -->
+          <path d="M 195 204 L 200 198.5 L 205 204" class="scope-chevron" />
+          <circle cx="200" cy="200" r="1.35" class="scope-center-dot" />
+          <!-- Anel interno calibrado -->
+          <circle cx="200" cy="200" r="72" class="scope-inner-ring" />
+        </svg>
+        <div class="scope-telemetry-bar">
+          <span id="rifle-scope-zoom-lbl">OPTIC 3.5x [SCROLL]</span>
+          <span class="scope-tel-sep">•</span>
+          <span id="rifle-scope-breath-lbl">[SHIFT] PRENDER RESPIRAÇÃO</span>
+        </div>
       </div>
     </div>
 
@@ -181,10 +263,11 @@
       <div id="hotbar-equipped-label" class="equipped-callsign">MÃOS LIVRES</div>
       <div id="hud-hotbar" class="hotbar-row"></div>
       <div class="combat-key-hints">
+        <span><kbd>B</kbd> BARRICAR</span>
         <span><kbd>V</kbd> EMPURRAR</span>
         <span><kbd>N</kbd> VISÃO IR</span>
         <span><kbd>Q</kbd> USAR</span>
-        <span><kbd>K</kbd> PERKS</span>
+        <span><kbd>K</kbd> PERKS/SKINS</span>
       </div>
     </div>
 
@@ -212,35 +295,62 @@
       </div>
 
       <div class="tab-bar">
-        <button id="tab-btn-perks" class="tab-btn active">HABILIDADES (PERKS)</button>
-        <button id="tab-btn-lore" class="tab-btn">DIÁRIOS ENCONTRADOS (0/5)</button>
-        <button id="tab-btn-ach" class="tab-btn">CONQUISTAS (0/8)</button>
+        <button id="tab-btn-perks" class="tab-btn active">HABILIDADES</button>
+        <button id="tab-btn-skins" class="tab-btn">UNIFORMES</button>
+        <button id="tab-btn-story" class="tab-btn">QUEBRA-CABEÇA (0/6)</button>
+        <button id="tab-btn-lore" class="tab-btn">DIÁRIOS (0/5)</button>
+        <button id="tab-btn-ach" class="tab-btn">CONQUISTAS (0/13)</button>
       </div>
 
       <div id="tab-pane-perks" class="tab-pane">
         <div id="perks-grid" class="perks-grid"></div>
       </div>
+      <div id="tab-pane-skins" class="tab-pane hidden">
+        <div id="skins-grid" class="perks-grid"></div>
+      </div>
+      <div id="tab-pane-story" class="tab-pane hidden">
+        <div id="story-puzzle-header" class="story-puzzle-header"></div>
+        <div id="story-puzzle-grid" class="story-puzzle-grid"></div>
+      </div>
       <div id="tab-pane-lore" class="tab-pane hidden">
         <div id="lore-list" class="lore-list"></div>
       </div>
       <div id="tab-pane-ach" class="tab-pane hidden">
+        <div id="ach-platinum-banner" class="ach-platinum-banner"></div>
         <div id="ach-grid" class="ach-grid"></div>
       </div>
 
       <div class="dialog-footer">
-        <span id="skills-xp-detail" class="dialog-hint">Ganhe XP eliminando infectados, lendo diários e sobrevivendo até o amanhecer.</span>
+        <span id="skills-xp-detail" class="dialog-hint">Reúna as 6 páginas rasgadas da história, transmita no Rádio 142.8 MHz e conquiste a Platina (100%).</span>
         <button id="btn-close-skills" class="game-btn primary">VOLTAR AO JOGO [K]</button>
       </div>
     </div>
   </div>
 
-  <!-- LEITOR DE DIARIO / NOTA DE LORE -->
+  <!-- LEITOR DE DIARIO / PAGINA RASGADA DO QUEBRA-CABECA -->
   <div id="lore-reader-modal" class="modal-backdrop hidden">
-    <div class="lore-paper-sheet">
+    <div id="lore-paper-sheet" class="lore-paper-sheet">
       <div id="lore-paper-loc" class="lore-paper-loc">CABANA PRINCIPAL</div>
       <h2 id="lore-paper-title">Registro #01</h2>
+      <div id="lore-torn-top" class="lore-torn-edge hidden"></div>
       <p id="lore-paper-body" class="lore-paper-body"></p>
-      <button id="btn-close-lore" class="game-btn primary">GUARDAR NO DIÁRIO [E / ESC]</button>
+      <div id="lore-torn-bottom" class="lore-torn-edge hidden"></div>
+      <div id="lore-paper-clue" class="lore-paper-clue hidden"></div>
+      <button id="btn-close-lore" class="game-btn primary">GUARDAR NO DOSSIÊ [E / ESC]</button>
+    </div>
+  </div>
+
+  <!-- MODAL DE EPILOGO / HISTORIA ZERADA -->
+  <div id="story-finale-modal" class="modal-backdrop hidden">
+    <div class="game-dialog wide-dialog story-finale-dialog">
+      <div class="dialog-kicker story-finale-kicker">★ QUEBRA-CABEÇA COMPLETO // HISTÓRIA ZERADA</div>
+      <h2 id="story-finale-title" class="dawn-heading">TRANSMISSÃO 142.8 MHz CONFIRMADA</h2>
+      <div id="story-finale-code" class="story-cipher-pill">CÓDIGO TRANSMITIDO: 49-17-82</div>
+      <p id="story-finale-body" class="story-finale-body"></p>
+      <div class="dialog-footer">
+        <span class="dialog-hint">Conquiste todas as 12 conquistas para desbloquear o Troféu de PLATINA (100%) e o traje Fantasma de Platina!</span>
+        <button id="btn-close-story-finale" class="game-btn primary">CONTINUAR NA MATA [E / ESC]</button>
+      </div>
     </div>
   </div>
 
@@ -323,7 +433,7 @@
     </div>
 
     <div class="title-left-column">
-      <div class="brand-kicker">AXON TACTICAL ARCHIVE // BUILD 0.8.0</div>
+      <div class="brand-kicker">AXON TACTICAL ARCHIVE // BUILD 1.4.3</div>
       <h1 id="menu-title" class="horror-logo">NOITE NA MATA</h1>
       <p id="menu-subtitle" class="horror-subtitle">BODYCAM SURVIVAL HORROR // PS2 EDITION</p>
 
@@ -398,6 +508,17 @@
       <p id="mp-status" class="settings-note">Crie uma sala ou insira o código do anfitrião.</p>
       <div id="mp-lobby" class="hidden">
         <p id="mp-room-code" class="room-code-banner"></p>
+        <div id="mp-host-settings" class="mp-host-settings">
+          <label for="mp-diff">Dificuldade</label>
+          <select id="mp-diff">
+            <option value="EXPLORER">Explorador</option>
+            <option value="SURVIVOR" selected>Sobrevivente</option>
+            <option value="NIGHTMARE">Pesadelo</option>
+            <option value="HARDCORE">Hardcore</option>
+          </select>
+          <label class="mp-inline-chk"><input id="mp-ff" type="checkbox" /> Fogo Amigo</label>
+          <label class="mp-inline-chk"><input id="mp-gore" type="checkbox" checked /> Gore</label>
+        </div>
         <ul id="mp-players" class="mp-player-list"></ul>
         <div class="btn-group">
           <button id="mp-ready" class="game-btn">MARCAR PRONTO</button>
@@ -501,16 +622,17 @@
       <div class="controls-grid-2col">
         <div class="ctrl-item"><kbd>WASD</kbd> <span>Movimentar</span></div>
         <div class="ctrl-item"><kbd>SHIFT</kbd> / <kbd>C</kbd> <span>Correr • Agachar</span></div>
-        <div class="ctrl-item"><kbd>MOUSE ESQ</kbd> <span>Atirar • Golpear • Arremessar</span></div>
-        <div class="ctrl-item"><kbd>V</kbd> <span>Empurrão Tático (afasta zumbis)</span></div>
+        <div class="ctrl-item"><kbd>CLIQUE ESQ</kbd> <span>Atirar • Golpe Leve • Segurar = Golpe Pesado</span></div>
+        <div class="ctrl-item"><kbd>BOTÃO DIR</kbd> / <kbd>Z</kbd> <span>Mirar Scope do Rifle (Scroll = Zoom • Shift = Prender Fôlego)</span></div>
+        <div class="ctrl-item"><kbd>B</kbd> / <kbd>V</kbd> <span>Barricar / Arame Farpado • Empurrão</span></div>
         <div class="ctrl-item"><kbd>F</kbd> / <kbd>N</kbd> <span>Lanterna • Visão Noturna IR</span></div>
         <div class="ctrl-item"><kbd>R</kbd> <span>Recarregar • Reparar • Trocar Pilha</span></div>
-        <div class="ctrl-item"><kbd>E</kbd> (Toque) <span>Loot • Portas • Gerador • Rádio • Notas</span></div>
-        <div class="ctrl-item"><kbd>E</kbd> (Segurar) <span>Pregar Tábua • Trancar • Baús</span></div>
+        <div class="ctrl-item"><kbd>E</kbd> (Toque) <span>Loot • Portas • NPC Vigia • Gerador • Rádio</span></div>
+        <div class="ctrl-item"><kbd>E</kbd> (Segurar) <span>Pregar Tábua • Reanimar Aliado • Baús</span></div>
         <div class="ctrl-item"><kbd>X</kbd> (Segurar) <span>Arrancar Tábua de Barricada</span></div>
         <div class="ctrl-item"><kbd>Q</kbd> / <kbd>DIR</kbd> <span>Usar Consumível / Armar Armadilha</span></div>
-        <div class="ctrl-item"><kbd>TAB</kbd> / <kbd>G</kbd> <span>Mochila • Largar Item Ativo</span></div>
-        <div class="ctrl-item"><kbd>K</kbd> / <kbd>T</kbd> <span>Habilidades &amp; Diários • Pular Dia</span></div>
+        <div class="ctrl-item"><kbd>I</kbd> / <kbd>TAB</kbd> <span>Mochila • Placar Co-op ([Tab] / [F1])</span></div>
+        <div class="ctrl-item"><kbd>K</kbd> / <kbd>T</kbd> <span>Perks, Skins &amp; Diários • Pular Dia</span></div>
       </div>
       <div class="dialog-footer">
         <span>Dica: O Gerador na lateral da cabana mantém as luzes acesas no Apagão e recarrega sua bateria!</span>
@@ -561,6 +683,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="./js/main.js"></script>
+  <script type="module" src="./js/main.js?v=1.4.3"></script>
 </body>
 </html>

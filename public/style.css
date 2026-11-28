@@ -605,7 +605,7 @@ kbd {
 /* Toasts e Conquistas */
 .hud-toast {
   position: absolute;
-  top: 158px;
+  top: 186px;
   left: 50%;
   transform: translateX(-50%);
   padding: 7px 22px;
@@ -1708,9 +1708,324 @@ kbd {
   text-shadow: var(--osd-shadow);
 }
 
+/* v1.0.0: Tela de Carregamento PS2 / Bodycam VHS, Placar Co-op [Tab], Skins e Lobby Host */
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: radial-gradient(circle at center, #0e1318 0%, #040608 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: opacity 0.28s ease;
+}
+.loading-screen.hidden {
+  display: none;
+}
+.loading-box {
+  width: min(500px, 90vw);
+  padding: 26px 28px;
+  background: rgba(10, 14, 18, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-left: 4px solid var(--crimson-bright);
+  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.85);
+}
+.loading-kicker {
+  font-family: var(--font-osd);
+  font-size: 0.72rem;
+  letter-spacing: 0.18em;
+  color: var(--amber);
+  margin-bottom: 6px;
+}
+.loading-bar-track {
+  height: 10px;
+  margin: 14px 0 12px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+.loading-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--crimson-bright), var(--amber));
+  transition: width 0.18s ease;
+}
+.loading-tip {
+  font-family: var(--font-osd);
+  font-size: 0.76rem;
+  color: rgba(235, 240, 236, 0.76);
+  margin: 0;
+}
+
+.scoreboard-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 7, 10, 0.58);
+  pointer-events: none;
+}
+.scoreboard-overlay.hidden {
+  display: none;
+}
+.scoreboard-panel {
+  width: min(720px, 92vw);
+  padding: 18px 22px;
+  background: rgba(9, 13, 17, 0.93);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-top: 3px solid var(--amber);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.8);
+}
+.scoreboard-head,
+.scoreboard-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--font-osd);
+  font-size: 0.74rem;
+}
+.scoreboard-meta {
+  color: var(--amber);
+  font-weight: 700;
+}
+.scoreboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-family: var(--font-osd);
+  font-size: 0.80rem;
+}
+.scoreboard-table th,
+.scoreboard-table td {
+  padding: 7px 9px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+}
+.scoreboard-table th {
+  color: rgba(230, 236, 232, 0.68);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+}
+.scoreboard-table tr.self-row td {
+  color: #ffe39b;
+  background: rgba(255, 184, 74, 0.08);
+}
+.downed-alert-banner {
+  margin-top: 6px;
+  padding: 6px 14px;
+  background: rgba(185, 24, 18, 0.88);
+  border: 1px solid #ff8c82;
+  color: #fff5f2;
+  font-family: var(--font-osd);
+  font-size: 0.80rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.mp-host-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 10px;
+  padding: 8px 10px;
+  background: rgba(12, 17, 22, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-family: var(--font-osd);
+  font-size: 0.76rem;
+}
+.mp-inline-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.skin-swatch-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 5px;
+}
+.skin-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+/* === QUEBRA-CABECA DA HISTORIA (PAGINAS RASGADAS) & TROFEU DE PLATINA (v1.2.0) === */
+.lore-paper-sheet.torn-fragment {
+  background: linear-gradient(168deg, #eadbb6 0%, #d8c294 60%, #c6ad7c 100%);
+  border: 2px dashed #593a22;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.85), inset 0 0 28px rgba(85, 42, 16, 0.28);
+}
+
+.lore-torn-edge {
+  margin: 8px 0;
+  padding: 5px 10px;
+  background: rgba(58, 32, 16, 0.14);
+  border-top: 1px dashed rgba(78, 42, 18, 0.55);
+  border-bottom: 1px dashed rgba(78, 42, 18, 0.55);
+  font-family: var(--font-osd);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #6b2419;
+  text-align: center;
+}
+
+.lore-paper-clue {
+  margin: 12px 0 16px;
+  padding: 10px 12px;
+  background: rgba(32, 24, 14, 0.88);
+  border-left: 3px solid #f0b94b;
+  color: #ffe7b0;
+  font-family: var(--font-osd);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.story-puzzle-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  background: rgba(20, 27, 32, 0.9);
+  border: 1px solid rgba(240, 185, 75, 0.45);
+}
+
+.story-cipher-pill {
+  display: inline-block;
+  padding: 5px 12px;
+  background: rgba(240, 185, 75, 0.16);
+  border: 1px solid #f0b94b;
+  color: #ffd97d;
+  font-family: var(--font-osd);
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.story-puzzle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  max-height: 285px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.puzzle-piece-card {
+  padding: 11px 13px;
+  background: rgba(232, 217, 182, 0.95);
+  color: #241a12;
+  border: 1px dashed #6b4c2d;
+  box-shadow: inset 0 0 18px rgba(72, 42, 15, 0.18);
+}
+
+.puzzle-piece-card.missing {
+  background: rgba(16, 22, 27, 0.82);
+  color: #9ba7b0;
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  box-shadow: none;
+}
+
+.puzzle-piece-card h4 {
+  margin: 0 0 5px;
+  font-family: var(--font-osd);
+  font-size: 0.80rem;
+  letter-spacing: 0.05em;
+}
+
+.puzzle-piece-card p {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  line-height: 1.42;
+}
+
+.puzzle-piece-clue {
+  font-family: var(--font-osd);
+  font-size: 0.71rem;
+  color: #7d2618;
+  font-weight: 700;
+}
+
+.puzzle-piece-card.missing .puzzle-piece-clue {
+  color: #e6b85c;
+}
+
+.story-finale-dialog {
+  border-color: #f0c45a;
+  box-shadow: 0 0 42px rgba(240, 196, 90, 0.26);
+}
+
+.story-finale-kicker {
+  color: #ffd875;
+}
+
+.story-finale-body {
+  white-space: pre-line;
+  font-size: 0.88rem;
+  line-height: 1.6;
+  color: #e9eef2;
+  margin: 14px 0 18px;
+}
+
+.ach-platinum-banner {
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  background: linear-gradient(90deg, rgba(24, 32, 44, 0.92), rgba(44, 54, 72, 0.92));
+  border: 1px solid rgba(198, 218, 255, 0.42);
+  font-family: var(--font-osd);
+  font-size: 0.80rem;
+  color: #dce8ff;
+}
+
+#ach-grid {
+  max-height: 280px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.ach-platinum-banner.platinado {
+  background: linear-gradient(90deg, rgba(52, 42, 16, 0.95), rgba(34, 48, 68, 0.95));
+  border-color: #ffe082;
+  color: #fff3c4;
+}
+
+.ach-card.platinum-card {
+  grid-column: 1 / -1;
+  border: 1px solid rgba(210, 225, 250, 0.45);
+  background: linear-gradient(135deg, rgba(24, 31, 42, 0.94), rgba(40, 48, 64, 0.92));
+}
+
+.ach-card.platinum-card.unlocked {
+  border-color: #ffe082;
+  background: linear-gradient(135deg, rgba(64, 50, 18, 0.95), rgba(35, 50, 72, 0.95));
+  box-shadow: 0 0 22px rgba(255, 224, 130, 0.28);
+}
+
+#achievement-toast.platinum-toast {
+  border-color: #ffe082;
+  background: linear-gradient(135deg, rgba(55, 42, 12, 0.96), rgba(24, 36, 54, 0.96));
+  box-shadow: 0 0 28px rgba(255, 224, 130, 0.45);
+}
+
+.profile-rank-chip.platinado {
+  border-color: #ffe082;
+  color: #ffe89e;
+  background: rgba(68, 52, 14, 0.78);
+}
+
 @media (max-width: 780px) {
   .inv-body-layout,
   .perks-grid,
+  .story-puzzle-grid,
   .ach-grid,
   .controls-grid-2col,
   .settings-grid {
@@ -1719,3 +2034,145 @@ kbd {
   .hud-bottom-left { width: 220px; left: 16px; }
   .hud-ammo-box { right: 16px; }
 }
+
+/* =========================================================
+   LUNETA TÁTICA MIL-DOT DO RIFLE DE CAÇA (.308) — v1.4.3
+   ========================================================= */
+.rifle-scope-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 14;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(
+    circle at center,
+    rgba(6, 12, 16, 0.0) 0%,
+    rgba(6, 12, 16, 0.03) 34vmin,
+    rgba(2, 4, 6, 0.72) 39.5vmin,
+    rgba(0, 0, 0, 0.985) 42.5vmin,
+    #000000 100%
+  );
+}
+
+.scope-optic-tube {
+  position: relative;
+  width: min(82vmin, 760px);
+  height: min(82vmin, 760px);
+  border-radius: 50%;
+  border: 3px solid rgba(28, 36, 44, 0.95);
+  box-shadow:
+    inset 0 0 38px rgba(0, 0, 0, 0.85),
+    inset 0 0 12px rgba(96, 180, 210, 0.16),
+    0 0 0 4px rgba(8, 10, 14, 0.96);
+  overflow: hidden;
+}
+
+.scope-lens-glare {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    linear-gradient(135deg, rgba(130, 210, 255, 0.07) 0%, transparent 32%, transparent 72%, rgba(80, 220, 170, 0.05) 100%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.08) 0px, rgba(0, 0, 0, 0.08) 1px, transparent 1px, transparent 3px);
+}
+
+.scope-reticle-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.scope-bar-heavy {
+  stroke: rgba(8, 10, 12, 0.94);
+  stroke-width: 3.4;
+}
+
+.scope-bar-thin {
+  stroke: rgba(14, 18, 22, 0.88);
+  stroke-width: 1.15;
+}
+
+.scope-stadia {
+  stroke: rgba(255, 110, 88, 0.72);
+  stroke-width: 1.1;
+}
+
+.scope-inner-ring {
+  fill: none;
+  stroke: rgba(255, 92, 72, 0.28);
+  stroke-width: 0.95;
+  stroke-dasharray: 6 4;
+}
+
+.scope-mildot {
+  fill: #ff5d47;
+  filter: drop-shadow(0 0 3px rgba(255, 76, 52, 0.85));
+}
+
+.scope-chevron {
+  fill: none;
+  stroke: #ff4a36;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 4px rgba(255, 68, 48, 0.92));
+}
+
+.scope-center-dot {
+  fill: #ffcabf;
+  filter: drop-shadow(0 0 4px rgba(255, 72, 52, 0.95));
+}
+
+/* Modo Visão Noturna IR [N] na Luneta: retícula verde-fósforo tática */
+.rifle-scope-overlay.ir-mode .scope-stadia {
+  stroke: rgba(114, 255, 168, 0.78);
+}
+.rifle-scope-overlay.ir-mode .scope-inner-ring {
+  stroke: rgba(114, 255, 168, 0.34);
+}
+.rifle-scope-overlay.ir-mode .scope-mildot,
+.rifle-scope-overlay.ir-mode .scope-center-dot {
+  fill: #7dffae;
+  filter: drop-shadow(0 0 4px rgba(90, 255, 150, 0.9));
+}
+.rifle-scope-overlay.ir-mode .scope-chevron {
+  stroke: #6bffa3;
+  filter: drop-shadow(0 0 4px rgba(90, 255, 150, 0.95));
+}
+
+.scope-telemetry-bar {
+  position: absolute;
+  bottom: 14.5%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border-radius: 3px;
+  background: rgba(6, 10, 14, 0.84);
+  border: 1px solid rgba(255, 110, 88, 0.36);
+  font-family: 'Courier New', monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: #ffd8cf;
+  text-shadow: 0 1px 2px #000;
+  white-space: nowrap;
+}
+
+.rifle-scope-overlay.ir-mode .scope-telemetry-bar {
+  border-color: rgba(110, 255, 164, 0.38);
+  color: #c8ffdc;
+}
+
+.scope-tel-sep {
+  opacity: 0.55;
+}
+
+#rifle-scope-breath-lbl.holding {
+  color: #7dffae;
+  font-weight: 700;
+}
+

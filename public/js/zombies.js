@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
-import { clamp, lerp } from './utils.js';
+import { CONFIG } from './config.js?v=1.4.3';
+import { clamp, lerp } from './utils.js?v=1.4.3';
 
 export const ZOMBIE_CLASSES = {
   WALKER: {
@@ -425,7 +425,8 @@ class CabinNavGrid {
         const wx = this.minX + cx * this.cellSize;
         let blocked = false;
         for (const b of collision.boxes) {
-          if (b.tag === 'door') continue;
+          if (b.active === false) continue;
+          if (b.tag === 'door' || String(b.tag).startsWith('window-')) continue;
           if (b.maxY <= 0.32 || b.minY >= 1.65) continue;
           if (
             wx >= b.minX - 0.28 &&
@@ -435,6 +436,30 @@ class CabinNavGrid {
           ) {
             blocked = true;
             break;
+          }
+        }
+        if (!blocked && collision.obbs) {
+          for (const o of collision.obbs) {
+            if (o.active === false || String(o.tag).startsWith('door-leaf-')) continue;
+            if (o.maxY <= 0.32 || o.minY >= 1.65) continue;
+            const rx = wx - o.cx;
+            const rz = wz - o.cz;
+            const lx = rx * o.cos - rz * o.sin;
+            const lz = rx * o.sin + rz * o.cos;
+            if (Math.abs(lx) <= o.hx + 0.26 && Math.abs(lz) <= o.hz + 0.26) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+        if (!blocked && collision.cylinders) {
+          for (const c of collision.cylinders) {
+            if (c.active === false) continue;
+            if (c.maxY <= 0.32 || c.minY >= 1.65) continue;
+            if (Math.hypot(wx - c.x, wz - c.z) <= c.r + 0.24) {
+              blocked = true;
+              break;
+            }
           }
         }
         if (blocked) {
@@ -903,6 +928,16 @@ export class ZombieManager {
     torsoPivot.add(headPivot);
 
     const headSize = isBrute ? 0.29 : isScreamer ? 0.245 : 0.255;
+
+    // Base cervical / laringe anatomica na juncao do pescoco (abaixo da mandibula)
+    const throatBase = new THREE.Mesh(
+      new THREE.SphereGeometry(headSize * 0.22, 7, 5),
+      skinMat
+    );
+    throatBase.scale.set(0.92, 0.72, 0.88);
+    throatBase.position.set(0, 0.012, 0.005);
+    headPivot.add(throatBase);
+
     const craniumGroup = new THREE.Group();
     headPivot.add(craniumGroup);
 
@@ -944,7 +979,8 @@ export class ZombieManager {
       craniumGroup.add(scalp);
     }
 
-    // Orbitas oculares profundas + globos oculares pequenos e assustadores (sem barras neon quadradas!)
+    // Orbitas oculares profundas + globos oculares pequenos e assustadores (dentro de craniumGroup p/ explodir junto com o cranio!)
+    const eyeballs = [];
     for (const side of [-1, 1]) {
       const ex = side * headSize * 0.21;
       const socket = new THREE.Mesh(
@@ -952,13 +988,14 @@ export class ZombieManager {
         baseMats.dark
       );
       socket.position.set(ex, headSize * 0.56, headSize * 0.43);
-      headPivot.add(socket);
+      craniumGroup.add(socket);
 
       // Um olho pode estar caido/menor para assimetria macabra
       const eyeRadius = side === 1 && zombieId % 3 === 0 ? 0.013 : 0.016;
       const eyeball = new THREE.Mesh(new THREE.SphereGeometry(eyeRadius, 6, 5), baseMats.eye);
       eyeball.position.set(ex, headSize * 0.56, headSize * 0.455);
-      headPivot.add(eyeball);
+      craniumGroup.add(eyeball);
+      eyeballs.push(eyeball);
 
       const brow = new THREE.Mesh(
         new THREE.BoxGeometry(headSize * 0.28, 0.018, 0.024),
@@ -966,7 +1003,7 @@ export class ZombieManager {
       );
       brow.position.set(ex, headSize * 0.66, headSize * 0.455);
       brow.rotation.z = side * (classKey === 'RUNNER' || isBrute ? -0.22 : 0.12);
-      headPivot.add(brow);
+      craniumGroup.add(brow);
 
       const ear = new THREE.Mesh(
         new THREE.SphereGeometry(0.026, 6, 4).scale(0.42, 1.25, 0.72),
@@ -976,19 +1013,19 @@ export class ZombieManager {
       craniumGroup.add(ear);
     }
 
-    // Osso nasal quebrado / cavidade nasal cadaverica
+    // Osso nasal quebrado / cavidade nasal cadaverica + arcada dentaria superior (todos no craniumGroup!)
     const noseBridge = new THREE.Mesh(new THREE.ConeGeometry(0.020, 0.058, 4), skinMat);
     noseBridge.rotation.x = 0.48;
     noseBridge.rotation.z = ((zombieId % 3) - 1) * 0.09;
     noseBridge.position.set(0, headSize * 0.45, headSize * 0.485);
-    headPivot.add(noseBridge);
+    craniumGroup.add(noseBridge);
 
     const nasalCavity = new THREE.Mesh(
       new THREE.ConeGeometry(0.016, 0.028, 4),
       baseMats.dark
     );
     nasalCavity.position.set(0, headSize * 0.39, headSize * 0.475);
-    headPivot.add(nasalCavity);
+    craniumGroup.add(nasalCavity);
 
     // Cavidade bucal escura + arcada dentaria superior irregular
     const mouthCavity = new THREE.Mesh(
@@ -996,7 +1033,7 @@ export class ZombieManager {
       baseMats.dark
     );
     mouthCavity.position.set(0, headSize * 0.20, headSize * 0.38);
-    headPivot.add(mouthCavity);
+    craniumGroup.add(mouthCavity);
 
     for (let tIdx = -2; tIdx <= 2; tIdx++) {
       const tooth = new THREE.Mesh(
@@ -1005,7 +1042,7 @@ export class ZombieManager {
       );
       tooth.rotation.x = Math.PI;
       tooth.position.set(tIdx * 0.015, headSize * 0.245, headSize * 0.43 - Math.abs(tIdx) * 0.005);
-      headPivot.add(tooth);
+      craniumGroup.add(tooth);
     }
 
     // Mandibula inferior esculpida articulada + dentes inferiores
@@ -1248,6 +1285,7 @@ export class ZombieManager {
       torsoPivot,
       headPivot,
       craniumGroup,
+      eyeballs,
       headMesh,
       jawMesh,
       leftArmPivot,
@@ -1288,6 +1326,8 @@ export class ZombieManager {
       rig,
       position: rig.root.position,
       velocityY: 0,
+      knockVelX: 0,
+      knockVelZ: 0,
       yaw: Math.random() * Math.PI * 2,
       hp: cfg.maxHp * hpScale,
       maxHp: cfg.maxHp * hpScale,
@@ -1383,10 +1423,15 @@ export class ZombieManager {
       if (dot < 0.22 && dist > 0.85) continue;
 
       const dir = dist > 0.05 ? new THREE.Vector3(dx / dist, 0, dz / dist) : forward.clone().setY(0).normalize();
-      const pushDist = (z.classKey === 'BRUTE' ? 0.42 : 1.18) * forceMult;
-      z.position.x += dir.x * pushDist;
-      z.position.z += dir.z * pushDist;
+      // Separacao imediata minima apenas para descolar capsulas sobrepostas (~0.44m) + velocidade fisica amortecida sem teletransporte
+      const contactClear = (z.classKey === 'BRUTE' ? 0.18 : 0.45) * Math.min(1.15, forceMult);
+      z.position.x += dir.x * contactClear;
+      z.position.z += dir.z * contactClear;
       this.collision.resolveHorizontal(z.position, z.cfg.radius, z.position.y, z.forcedCrawler ? 0.58 : z.cfg.height);
+
+      const shoveSpeed = (z.classKey === 'BRUTE' ? 1.85 : 4.35) * forceMult;
+      z.knockVelX = dir.x * shoveSpeed;
+      z.knockVelZ = dir.z * shoveSpeed;
 
       z.staggerTimer = Math.max(z.staggerTimer, (z.classKey === 'BRUTE' ? 0.38 : 0.95) * forceMult);
       z.hitReaction = { zone: 'body', subZone: 'torso', time: 0.38, maxTime: 0.38 };
@@ -1409,11 +1454,16 @@ export class ZombieManager {
   }
 
   notifyNoise(sourcePos, radius, _kind = 'generic') {
+    const weatherEv = this.environment?.activeEvent;
+    const tornadoTouch = this.environment?.tornado?.phase === 'TOUCHDOWN';
+    const weatherDamp = tornadoTouch ? 0.55 : weatherEv === 'STORM' || weatherEv === 'HEAVY_RAIN' ? 0.76 : 1.0;
+    const effRadius = radius * weatherDamp;
+
     for (const z of this.zombies) {
       if (z.hp <= 0 || z.state === 'TRAPPED') continue;
       const d = Math.hypot(z.position.x - sourcePos.x, z.position.z - sourcePos.z);
-      if (d <= radius) {
-        if (d <= radius * 0.58) {
+      if (d <= effRadius) {
+        if (d <= effRadius * 0.58) {
           z.state = 'CHASE';
         } else if (z.state === 'IDLE' || z.state === 'WANDER') {
           z.state = 'INVESTIGATE';
@@ -1579,15 +1629,28 @@ export class ZombieManager {
       z.staggerTimer = Math.max(z.staggerTimer, (opts.staggerSec || 0.22) + legBuckleBonus);
     }
 
-    if (opts.knockDir) {
-      const k = (opts.knockForce || 0.45) * (1 - z.cfg.staggerResist * 0.65);
-      z.position.x += opts.knockDir.x * k;
-      z.position.z += opts.knockDir.z * k;
-      this.collision.resolveHorizontal(z.position, z.cfg.radius, z.position.y, z.cfg.height);
+    const killed = z.hp <= 0;
+
+    // ZERO teletransporte instantaneo de posicao ao levar dano ou morrer:
+    // Em golpes nao-letais, aplica velocidade horizontal amortecida (knockVelX/Z) integrada por dt;
+    // Em golpes letais, preserva a coordenada exata do corpo e deixa o RagdollSystem tombar fisicamente do local real!
+    if (!killed && opts.knockDir && z.state !== 'TRAPPED' && z.state !== 'CLIMB_WINDOW') {
+      const resist = 1 - z.cfg.staggerResist * 0.65;
+      const addSpeed = Math.min(2.6, (opts.knockForce || 0.45) * resist * 3.4);
+      z.knockVelX = (z.knockVelX || 0) + opts.knockDir.x * addSpeed;
+      z.knockVelZ = (z.knockVelZ || 0) + opts.knockDir.z * addSpeed;
+      const maxKnockSpeed = z.classKey === 'BRUTE' ? 1.55 : 3.45;
+      const curMag = Math.hypot(z.knockVelX, z.knockVelZ);
+      if (curMag > maxKnockSpeed) {
+        z.knockVelX = (z.knockVelX / curMag) * maxKnockSpeed;
+        z.knockVelZ = (z.knockVelZ / curMag) * maxKnockSpeed;
+      }
     }
 
-    const killed = z.hp <= 0;
     if (killed) {
+      z.knockVelX = 0;
+      z.knockVelZ = 0;
+      z.rig.root.updateMatrixWorld(true);
       this.killZombie(z, {
         isHeadshot,
         hitZone: zone,
@@ -1640,7 +1703,7 @@ export class ZombieManager {
     }
   }
 
-  spawnAcidSpit(fromPos, targetPos, damage) {
+  spawnAcidSpit(fromPos, targetPos, damage, isRemote = false) {
     const dir = new THREE.Vector3().subVectors(targetPos, fromPos);
     const dist = Math.max(0.5, dir.length());
     dir.normalize();
@@ -1657,8 +1720,13 @@ export class ZombieManager {
       mesh,
       vel: new THREE.Vector3(dir.x * speed, dir.y * speed + Math.min(2.6, dist * 0.14), dir.z * speed),
       damage,
+      isRemote,
       life: 2.8
     });
+    if (this.onZombieSound) this.onZombieSound('acid_spit', fromPos);
+    if (!isRemote && this.onAcidSpitFired) {
+      this.onAcidSpitFired(fromPos, targetPos, damage);
+    }
   }
 
   triggerForestHorde(playerPos) {
@@ -1695,23 +1763,34 @@ export class ZombieManager {
     }
   }
 
-  updateSpitProjectiles(dt, player) {
+  updateSpitProjectiles(dt, player, otherPlayers = []) {
+    const targets = [player, ...otherPlayers].filter((t) => t && !t.isDead);
     for (let i = this.spitProjectiles.length - 1; i >= 0; i--) {
       const p = this.spitProjectiles[i];
       p.life -= dt;
       p.vel.y -= 7.2 * dt;
       p.mesh.position.addScaledVector(p.vel, dt);
 
-      const playerCenterY = player.position.y + player.currentHeight * 0.58;
-      const distToPlayer = Math.hypot(
-        p.mesh.position.x - player.position.x,
-        p.mesh.position.y - playerCenterY,
-        p.mesh.position.z - player.position.z
-      );
+      let hitTarget = null;
+      if (!p.isRemote) {
+        for (const t of targets) {
+          const centerY = t.position.y + (t.currentHeight || 1.7) * 0.58;
+          const dist = Math.hypot(
+            p.mesh.position.x - t.position.x,
+            p.mesh.position.y - centerY,
+            p.mesh.position.z - t.position.z
+          );
+          if (dist < 0.68) {
+            hitTarget = t;
+            break;
+          }
+        }
+      }
 
       const groundY = this.collision.getSupportHeight(p.mesh.position.x, p.mesh.position.z, p.mesh.position.y);
       let hitWall = false;
       for (const b of this.collision.boxes) {
+        if (b.active === false) continue;
         if (
           p.mesh.position.x >= b.minX &&
           p.mesh.position.x <= b.maxX &&
@@ -1725,11 +1804,15 @@ export class ZombieManager {
         }
       }
 
-      if (distToPlayer < 0.68 && !player.isDead) {
-        player.takeDamage(p.damage, { bleedChance: 0.12, source: 'spitter_acid' });
+      if (hitTarget) {
+        hitTarget.takeDamage(p.damage, { bleedChance: 0.12, source: 'spitter_acid' });
+        if (this.onZombieSound) this.onZombieSound('acid_hit', p.mesh.position.clone());
         this.projectileGroup.remove(p.mesh);
         this.spitProjectiles.splice(i, 1);
       } else if (p.life <= 0 || p.mesh.position.y <= groundY || hitWall) {
+        if (p.life > 0 && this.onZombieSound) {
+          this.onZombieSound('acid_hit', p.mesh.position.clone());
+        }
         this.projectileGroup.remove(p.mesh);
         this.spitProjectiles.splice(i, 1);
       }
@@ -1870,6 +1953,9 @@ export class ZombieManager {
       sightRange += 8.5;
     }
     if (player.isCrouching) sightRange *= 0.68;
+    const weatherEv = this.environment?.activeEvent;
+    if (this.environment?.tornado?.phase === 'TOUCHDOWN') sightRange *= 0.68;
+    else if (weatherEv === 'STORM' || weatherEv === 'HEAVY_RAIN') sightRange *= 0.80;
 
     if (dist <= sightRange) {
       const fx = Math.sin(z.yaw);
@@ -1901,6 +1987,13 @@ export class ZombieManager {
         const distOut = Math.hypot(bestEp.outsidePos.x - z.position.x, bestEp.outsidePos.z - z.position.z);
         if (distOut < 1.35) {
           if (bestEp.isPassable()) {
+            if (bestEp.kind === 'window' && z.state !== 'CLIMB_WINDOW') {
+              z.state = 'CLIMB_WINDOW';
+              z.climbTimer = 0;
+              z.climbDuration = z.forcedCrawler ? 1.15 : 0.88;
+              z.climbStart = z.position.clone();
+              z.climbEnd = bestEp.insidePos.clone();
+            }
             return bestEp.insidePos;
           }
           z.state = 'ATTACK_ENTRY';
@@ -1911,19 +2004,128 @@ export class ZombieManager {
     }
 
     z.targetEntry = null;
+    z.directStairMove = false;
+    z.onAtticRamp = false;
 
     if (zInside && pInside) {
-      const dy = player.position.y - z.position.y;
-      if (dy > 1.5 && z.position.y < 1.2) {
-        if (Math.hypot(z.position.x - 1.8, z.position.z - 4.05) > 0.9) {
-          return new THREE.Vector3(1.8, 0, 4.05);
+      const nav = this.cabin?.atticStairNav || {
+        minX: 1.18,
+        maxX: 2.56,
+        centerX: 1.87,
+        topZ: -0.45,
+        bottomZ: 2.95,
+        bottomEntryZ: 3.62,
+        topExitZ: -1.05,
+        clearWestX: 0.52
+      };
+
+      const targetInAttic = player.position.y >= 2.15;
+      const targetInBasement = player.position.y <= -1.25;
+      const zInAttic = z.position.y >= 2.72;
+      const zOnAtticRamp =
+        !zInAttic &&
+        z.position.y > 0.06 &&
+        z.position.x >= nav.minX - 0.18 &&
+        z.position.x <= nav.maxX + 0.18 &&
+        z.position.z >= nav.topZ - 0.35 &&
+        z.position.z <= nav.bottomZ + 0.35;
+
+      // 1. Zumbi no Porão precisando subir ao Térreo (ou Sótão)
+      if (z.position.y < -0.35 && !targetInBasement) {
+        z.directStairMove = true;
+        const inBaseChannel =
+          z.position.x >= 4.26 &&
+          z.position.x <= 5.54 &&
+          z.position.z >= 0.25 &&
+          z.position.z <= 4.55;
+        if (!inBaseChannel) {
+          if (z.position.x < 4.05 && z.position.z > 1.45) {
+            return new THREE.Vector3(3.65, -2.6, 0.32);
+          }
+          return new THREE.Vector3(4.90, -2.6, 0.38);
         }
-        return new THREE.Vector3(1.8, 3.0, 0.9);
+        return new THREE.Vector3(4.90, 0.0, 4.50);
       }
-      if (dy < -1.5 && z.position.y > -0.5) {
-        if (Math.hypot(z.position.x - -4.9, z.position.z - -1.2) > 1.0) {
-          return new THREE.Vector3(-4.9, 0, -1.2);
+
+      // 2. Jogador no Sótão: guiar zumbi até o amplo hall na base da escada -> subir até o topo -> contornar guarda-corpo!
+      if (targetInAttic) {
+        if (!zInAttic) {
+          const alignedAtMouth =
+            Math.abs(z.position.x - nav.centerX) <= 0.44 &&
+            z.position.z >= nav.bottomZ - 0.25 &&
+            z.position.z <= nav.bottomEntryZ + 0.58;
+
+          if (zOnAtticRamp || alignedAtMouth) {
+            z.directStairMove = true;
+            z.onAtticRamp = true;
+            return new THREE.Vector3(nav.centerX, 3.0, nav.topExitZ);
+          }
+
+          const distToMouth = Math.hypot(
+            z.position.x - nav.centerX,
+            z.position.z - nav.bottomEntryZ
+          );
+          if (distToMouth < 1.35 && z.position.z >= nav.bottomZ - 0.10) {
+            z.directStairMove = true;
+          }
+          return new THREE.Vector3(nav.centerX, 0.0, nav.bottomEntryZ);
         }
+
+        // Zumbi já está no piso do Sótão (Y ~ 3.0): navegação limpa contornando o guarda-corpo da escada!
+        z.directStairMove = true;
+        if (
+          z.position.x > 0.95 &&
+          z.position.z > nav.topExitZ + 0.28 &&
+          (player.position.x < 1.12 || player.position.z > nav.topZ)
+        ) {
+          return new THREE.Vector3(nav.centerX, 3.0, nav.topExitZ);
+        }
+        if (
+          z.position.x > 0.82 &&
+          player.position.x < 1.08 &&
+          Math.max(z.position.z, player.position.z) > nav.topZ - 0.08
+        ) {
+          return new THREE.Vector3(nav.clearWestX, 3.0, nav.topExitZ);
+        }
+        if (
+          z.position.x < 1.08 &&
+          player.position.x > 2.66 &&
+          Math.max(z.position.z, player.position.z) > nav.topZ - 0.08
+        ) {
+          return new THREE.Vector3(nav.clearWestX, 3.0, nav.topExitZ);
+        }
+        return player.position;
+      }
+
+      // 3. Zumbi no Sótão ou na escada do Sótão e jogador desceu para o Térreo/Porão
+      if (zInAttic || zOnAtticRamp) {
+        z.directStairMove = true;
+        const inTopOrRampChannel =
+          z.position.x >= nav.minX + 0.10 &&
+          z.position.x <= nav.maxX - 0.10 &&
+          z.position.z >= nav.topExitZ - 0.45 &&
+          z.position.z <= nav.bottomZ + 0.35;
+        if (zInAttic && !inTopOrRampChannel) {
+          if (z.position.x < 1.04 && z.position.z > nav.topZ - 0.08) {
+            return new THREE.Vector3(nav.clearWestX, 3.0, nav.topExitZ);
+          }
+          return new THREE.Vector3(nav.centerX, 3.0, nav.topExitZ);
+        }
+        z.onAtticRamp = true;
+        return new THREE.Vector3(nav.centerX, 0.0, nav.bottomEntryZ);
+      }
+
+      // 4. Jogador no Porão e zumbi no Térreo: descer pela escada leste (X = 4.90, Z = 4.48 -> 0.35)
+      if (targetInBasement && z.position.y > -0.35) {
+        const inBaseTop =
+          Math.abs(z.position.x - 4.90) <= 0.48 &&
+          z.position.z >= 0.65 &&
+          z.position.z <= 4.72;
+        if (inBaseTop || z.position.y < -0.06) {
+          z.directStairMove = true;
+          return new THREE.Vector3(4.90, -2.6, 0.35);
+        }
+        return new THREE.Vector3(4.90, 0.0, 4.48);
       }
     }
 
@@ -1993,6 +2195,23 @@ export class ZombieManager {
       return;
     }
 
+    // 2.5. ESCALADA / PULO SOBRE PEITORIL DE JANELA (§7.6)
+    if (z.state === 'CLIMB_WINDOW') {
+      const p = clamp((z.climbTimer || 0) / Math.max(0.2, z.climbDuration || 0.88), 0, 1);
+      const reach = Math.sin(p * Math.PI);
+      rig.torsoPivot.rotation.set(0.68 * reach, 0, Math.sin(p * Math.PI * 2) * 0.12);
+      rig.leftArmPivot.rotation.set(-2.15 + p * 0.75, 0, 0.18);
+      rig.rightArmPivot.rotation.set(-2.05 + p * 0.65, 0, -0.18);
+      rig.elbows[0].rotation.x = -0.58;
+      rig.elbows[1].rotation.x = -0.52;
+      rig.leftLegPivot.rotation.x = -0.95 * reach;
+      rig.rightLegPivot.rotation.x = -0.72 * reach;
+      if (rig.knees[0]) rig.knees[0].rotation.x = 1.25 * reach;
+      if (rig.knees[1]) rig.knees[1].rotation.x = 1.05 * reach;
+      rig.headPivot.rotation.set(-0.42 * reach, 0, 0);
+      return;
+    }
+
     // 3. LOCOMOCAO BIPEDE COM MANCAR ASSIMETRICO REALISTA E PESO CORPORAL
     const gait = clamp(movingSpeed / Math.max(0.1, z.cfg.speed), 0, 1);
     const leftRatio = clamp(z.legDamage.leftLeg / z.maxHp, 0, 1);
@@ -2010,6 +2229,14 @@ export class ZombieManager {
     const limpDip =
       (leftRatio > 0.05 ? Math.max(0, stride) * leftRatio * 0.13 : 0) +
       (rightRatio > 0.05 ? Math.max(0, -stride) * rightRatio * 0.13 : 0);
+
+    if (z.classKey === 'BRUTE' && gait > 0.25 && distToPlayer < 28) {
+      const stepIdx = Math.floor(t / Math.PI);
+      if (z.lastStepIdx !== undefined && stepIdx !== z.lastStepIdx && this.onZombieSound) {
+        this.onZombieSound('brute_step', z.position.clone());
+      }
+      z.lastStepIdx = stepIdx;
+    }
 
     rig.bodyRig.position.y = Math.abs(stride) * (z.classKey === 'BRUTE' ? 0.052 : 0.038) - limpDip;
     rig.bodyRig.rotation.z =
@@ -2117,6 +2344,32 @@ export class ZombieManager {
     }
   }
 
+  stepZombieKnockback(z, dt) {
+    const kx = z.knockVelX || 0;
+    const kz = z.knockVelZ || 0;
+    if (Math.abs(kx) < 0.015 && Math.abs(kz) < 0.015) {
+      z.knockVelX = 0;
+      z.knockVelZ = 0;
+      return;
+    }
+    if (z.state === 'TRAPPED' || z.state === 'CLIMB_WINDOW') {
+      z.knockVelX = 0;
+      z.knockVelZ = 0;
+      return;
+    }
+    z.position.x += kx * dt;
+    z.position.z += kz * dt;
+    const colHeight = z.forcedCrawler ? 0.58 : z.cfg.height;
+    this.collision.resolveHorizontal(z.position, z.cfg.radius, z.position.y, colHeight);
+    const supportY = this.collision.getSupportHeight(z.position.x, z.position.z, z.position.y);
+    if (z.position.y <= supportY + 0.08) {
+      z.position.y = lerp(z.position.y, supportY, clamp(dt * 16, 0, 1));
+    }
+    const damp = Math.exp(-10.5 * dt);
+    z.knockVelX = kx * damp;
+    z.knockVelZ = kz * damp;
+  }
+
   update(dt, player, otherPlayers = []) {
     this.navRebuildTimer -= dt;
     if (this.navRebuildTimer <= 0) {
@@ -2125,7 +2378,7 @@ export class ZombieManager {
     }
 
     this.updateWaveAndHordeDirector(dt, player);
-    this.updateSpitProjectiles(dt, player);
+    this.updateSpitProjectiles(dt, player, otherPlayers);
 
     for (let i = 0; i < this.zombies.length; i++) {
       const z = this.zombies[i];
@@ -2152,15 +2405,40 @@ export class ZombieManager {
       const dyPlayer = Math.abs(target.position.y - z.position.y);
 
       if (z.trapTimer > 0) {
+        z.knockVelX = 0;
+        z.knockVelZ = 0;
         z.trapTimer = Math.max(0, z.trapTimer - dt);
         if (z.trapTimer <= 0) z.state = 'CHASE';
         this.animateZombieRig(z, dt, 0, distToPlayer);
         continue;
       }
 
+      this.stepZombieKnockback(z, dt);
+
       if (z.staggerTimer > 0) {
         z.staggerTimer = Math.max(0, z.staggerTimer - dt);
         this.animateZombieRig(z, dt, 0, distToPlayer);
+        continue;
+      }
+
+      if (z.state === 'CLIMB_WINDOW' && z.climbStart && z.climbEnd) {
+        z.climbTimer = (z.climbTimer || 0) + dt;
+        const p = clamp(z.climbTimer / Math.max(0.2, z.climbDuration || 0.88), 0, 1);
+        z.position.x = lerp(z.climbStart.x, z.climbEnd.x, p);
+        z.position.z = lerp(z.climbStart.z, z.climbEnd.z, p);
+        const sillLift = z.forcedCrawler ? 0.55 : 0.86;
+        z.position.y = lerp(z.climbStart.y, z.climbEnd.y, p) + Math.sin(p * Math.PI) * sillLift;
+        const faceX = z.climbEnd.x - z.climbStart.x;
+        const faceZ = z.climbEnd.z - z.climbStart.z;
+        z.yaw = Math.atan2(faceX, faceZ);
+        z.rig.root.position.copy(z.position);
+        z.rig.root.rotation.y = z.yaw;
+        this.animateZombieRig(z, dt, z.cfg.speed * 0.85, distToPlayer);
+        if (p >= 1) {
+          z.position.copy(z.climbEnd);
+          z.velocityY = 0;
+          z.state = 'CHASE';
+        }
         continue;
       }
 
@@ -2251,6 +2529,15 @@ export class ZombieManager {
             z.cfg.damage * z.cfg.barricadeMult
           );
           if (this.onBarricadeAttacked) this.onBarricadeAttacked(res);
+          if (res.thornsDamage > 0) {
+            z.staggerTimer = Math.max(z.staggerTimer, 0.42);
+            if (this.onZombieSound) this.onZombieSound('wire', z.position.clone());
+            this.damageZombie(z.id, res.thornsDamage, {
+              hitZone: 'body',
+              hitPoint: z.position.clone().add(new THREE.Vector3(0, 1.05, 0))
+            });
+            if (z.hp <= 0) continue;
+          }
           if (res.breached) {
             this.navGrid.rebuild(this.collision, this.entryPoints);
             z.state = 'CHASE';
@@ -2266,6 +2553,9 @@ export class ZombieManager {
 
           if (z.attackTimer <= 0) {
             z.attackTimer = z.cfg.attackCooldown;
+            if (this.onZombieSound) {
+              this.onZombieSound('zombie_attack', z.position.clone(), z.classKey);
+            }
             const knockDir = new THREE.Vector3(faceX, 0, faceZ).normalize();
             // Reduz dano de garra se ambos os bracos foram amputados (so morde!)
             const armPenalty =
@@ -2287,6 +2577,7 @@ export class ZombieManager {
             moveSpeed = 0;
           } else {
             const nearCabin =
+              !z.directStairMove &&
               Math.abs(z.position.x) < 22 &&
               Math.abs(z.position.z) < 22 &&
               Math.abs(targetPt.x) < 22 &&
@@ -2306,6 +2597,7 @@ export class ZombieManager {
               }
               moveGoal = z.path.length > 0 ? z.path[0] : targetPt;
             } else {
+              z.path.length = 0;
               moveGoal = targetPt;
             }
           }
@@ -2333,15 +2625,21 @@ export class ZombieManager {
           for (let j = 0; j < this.zombies.length; j++) {
             if (i === j) continue;
             const o = this.zombies[j];
+            if (Math.abs(z.position.y - o.position.y) > 1.35) continue;
             const sx = z.position.x - o.position.x;
             const sz = z.position.z - o.position.z;
             const sd = Math.hypot(sx, sz);
-            const minSep = z.cfg.radius + o.cfg.radius + 0.12;
+            const minSep = z.cfg.radius + o.cfg.radius + (z.onAtticRamp ? 0.04 : 0.12);
             if (sd > 0.001 && sd < minSep) {
-              const push = ((minSep - sd) / minSep) * 1.1;
-              vx += (sx / sd) * push;
+              const push = ((minSep - sd) / minSep) * (z.onAtticRamp ? 0.45 : 1.1);
+              vx += (sx / sd) * push * (z.onAtticRamp ? 0.35 : 1.0);
               vz += (sz / sd) * push;
             }
+          }
+
+          if (z.onAtticRamp) {
+            const navCenterX = this.cabin?.atticStairNav?.centerX ?? 1.87;
+            vx += clamp((navCenterX - z.position.x) * 1.65, -0.55, 0.55);
           }
 
           const nLen = Math.hypot(vx, vz) || 1;
@@ -2366,8 +2664,12 @@ export class ZombieManager {
       }
 
       const supportY = this.collision.getSupportHeight(z.position.x, z.position.z, z.position.y);
-      if (z.position.y <= supportY + 0.06) {
-        z.position.y = lerp(z.position.y, supportY, clamp(dt * 16, 0, 1));
+      if (z.tornadoLiftTimer && z.tornadoLiftTimer > 0) {
+        z.tornadoLiftTimer = Math.max(0, z.tornadoLiftTimer - dt);
+        z.position.y = Math.max(supportY, z.position.y + z.velocityY * dt);
+        z.rig.root.rotation.y = z.yaw;
+      } else if (z.position.y <= supportY + 0.08 && z.velocityY <= 0.1) {
+        z.position.y = supportY > z.position.y ? lerp(z.position.y, supportY, clamp(dt * 24, 0, 1)) : lerp(z.position.y, supportY, clamp(dt * 16, 0, 1));
         z.velocityY = 0;
       } else {
         z.velocityY -= 19.6 * dt;
@@ -2375,6 +2677,70 @@ export class ZombieManager {
       }
 
       this.animateZombieRig(z, dt, actualSpeed, distToPlayer);
+    }
+  }
+
+  // Arrasta, ergue em espiral no ar e dilacera zumbis expostos ao vortice do Tornado F4!
+  applyTornadoForces(tornado, dt) {
+    if (!tornado || tornado.phase !== 'TOUCHDOWN') return;
+    const pullRadius = tornado.outerRadius || 26.0;
+    const coreRadius = tornado.coreRadius || 7.2;
+
+    for (let i = this.zombies.length - 1; i >= 0; i--) {
+      const z = this.zombies[i];
+      if (!z || z.hp <= 0) continue;
+
+      // Zumbis abrigados dentro das paredes da cabana ou porao nao sao sugados para o ceu
+      const insideCabin = Math.abs(z.position.x) < 5.85 && Math.abs(z.position.z) < 4.85;
+      if (insideCabin) continue;
+
+      const dx = tornado.x - z.position.x;
+      const dz = tornado.z - z.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > pullRadius || dist < 0.05) continue;
+
+      const nx = dx / dist;
+      const nz = dz / dist;
+      const tx = -nz;
+      const tz = nx;
+      const strength = Math.pow(1 - dist / pullRadius, 1.35);
+      const massResist = z.classKey === 'BRUTE' ? 0.58 : 1.0;
+
+      // Orbita polar estavel puxando o zumbi para a parede do funil (3.4m..5.8m) sem overshoot centrifugo!
+      const relAngle = Math.atan2(z.position.z - tornado.z, z.position.x - tornado.x);
+      const angSpeed = (1.6 + strength * 3.8) * massResist;
+      const nextAngle = relAngle + angSpeed * dt;
+      const targetOrbit = 3.8 + (z.id % 4) * 0.65;
+      const pullRate = (3.5 + strength * 8.5) * massResist;
+      const nextDist = dist > targetOrbit
+        ? Math.max(targetOrbit, dist - pullRate * dt)
+        : lerp(dist, targetOrbit, clamp(dt * 3.0, 0, 1));
+
+      z.position.x = tornado.x + Math.cos(nextAngle) * nextDist;
+      z.position.z = tornado.z + Math.sin(nextAngle) * nextDist;
+      this.collision.resolveHorizontal(z.position, z.cfg.radius, z.position.y, z.cfg.height);
+
+      if (nextDist < coreRadius * 1.55) {
+        z.tornadoLiftTimer = 0.35;
+        z.staggerTimer = Math.max(z.staggerTimer, 0.25);
+        z.velocityY = clamp((z.velocityY || 0) + (16.5 + strength * 18.0) * massResist * dt, -4, 9.5);
+        z.position.y = Math.min(14.5, z.position.y + Math.max(0, z.velocityY) * dt * 0.55);
+        if (z.position.y >= 14.4) z.velocityY = -2.5;
+        z.yaw += dt * (8.5 + strength * 10.0);
+        z.rig.root.position.copy(z.position);
+        z.rig.root.rotation.y = z.yaw;
+        z.tornadoDmgAcc = (z.tornadoDmgAcc || 0) + dt * (26 + strength * 44);
+        if (z.tornadoDmgAcc >= 18) {
+          const dmg = Math.round(z.tornadoDmgAcc);
+          z.tornadoDmgAcc = 0;
+          this.damageZombie(z.id, dmg, {
+            hitZone: 'body',
+            canSever: true,
+            knockDir: new THREE.Vector3(tx, 0.35, tz).normalize(),
+            knockForce: 1.35
+          });
+        }
+      }
     }
   }
 

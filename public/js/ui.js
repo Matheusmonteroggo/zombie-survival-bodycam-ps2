@@ -1,7 +1,15 @@
-import { CONFIG, I18N, saveSettings } from './config.js';
-import { formatTimeMMSS } from './utils.js';
-import { ITEMS, RARITY_TIERS, generateItemIcons } from './items.js';
-import { DIFFICULTIES, PERKS, LORE_NOTES, ACHIEVEMENTS } from './progression.js';
+import { CONFIG, I18N, saveSettings } from './config.js?v=1.4.3';
+import { formatTimeMMSS } from './utils.js?v=1.4.3';
+import { ITEMS, RARITY_TIERS, generateItemIcons } from './items.js?v=1.4.3';
+import {
+  DIFFICULTIES,
+  PERKS,
+  LORE_NOTES,
+  STORY_FRAGMENTS,
+  STORY_META,
+  ACHIEVEMENTS,
+  SKINS
+} from './progression.js?v=1.4.3';
 
 export class UIManager {
   constructor(settings, handlers, progression = null) {
@@ -19,6 +27,12 @@ export class UIManager {
     this.selectedInvSlot = null;
 
     this.el = {
+      loadingScreen: document.getElementById('loading-screen'),
+      loadingTitle: document.getElementById('loading-title'),
+      loadingBarFill: document.getElementById('loading-bar-fill'),
+      scoreboardOverlay: document.getElementById('scoreboard-overlay'),
+      scoreboardMeta: document.getElementById('scoreboard-room-meta'),
+      scoreboardTbody: document.getElementById('scoreboard-tbody'),
       hud: document.getElementById('hud'),
       damageOverlay: document.getElementById('damage-flash-overlay'),
       irOverlay: document.getElementById('ir-vision-overlay'),
@@ -33,6 +47,7 @@ export class UIManager {
       cabinDist: document.getElementById('hud-cabin-dist'),
       eventPill: document.getElementById('hud-event-pill'),
       waveBanner: document.getElementById('hud-wave-banner'),
+      downedBanner: document.getElementById('hud-downed-banner'),
       phaseBadge: document.getElementById('hud-phase-badge'),
       timer: document.getElementById('hud-timer'),
       cycleBar: document.getElementById('hud-cycle-bar'),
@@ -43,6 +58,9 @@ export class UIManager {
       skipHint: document.getElementById('hud-skip-hint'),
 
       crosshair: document.getElementById('crosshair'),
+      rifleScopeOverlay: document.getElementById('rifle-scope-overlay'),
+      rifleScopeZoomLbl: document.getElementById('rifle-scope-zoom-lbl'),
+      rifleScopeBreathLbl: document.getElementById('rifle-scope-breath-lbl'),
       hitmarker: document.getElementById('hitmarker'),
       promptBox: document.getElementById('interaction-prompt'),
       promptText: document.getElementById('interaction-text'),
@@ -88,21 +106,39 @@ export class UIManager {
       skillsLvlLabel: document.getElementById('skills-lvl-label'),
       skillsSpLabel: document.getElementById('skills-sp-label'),
       tabBtnPerks: document.getElementById('tab-btn-perks'),
+      tabBtnSkins: document.getElementById('tab-btn-skins'),
+      tabBtnStory: document.getElementById('tab-btn-story'),
       tabBtnLore: document.getElementById('tab-btn-lore'),
       tabBtnAch: document.getElementById('tab-btn-ach'),
       tabPanePerks: document.getElementById('tab-pane-perks'),
+      tabPaneSkins: document.getElementById('tab-pane-skins'),
+      tabPaneStory: document.getElementById('tab-pane-story'),
       tabPaneLore: document.getElementById('tab-pane-lore'),
       tabPaneAch: document.getElementById('tab-pane-ach'),
       perksGrid: document.getElementById('perks-grid'),
+      skinsGrid: document.getElementById('skins-grid'),
+      storyPuzzleHeader: document.getElementById('story-puzzle-header'),
+      storyPuzzleGrid: document.getElementById('story-puzzle-grid'),
       loreList: document.getElementById('lore-list'),
+      achPlatinumBanner: document.getElementById('ach-platinum-banner'),
       achGrid: document.getElementById('ach-grid'),
       btnCloseSkills: document.getElementById('btn-close-skills'),
 
       loreReaderModal: document.getElementById('lore-reader-modal'),
+      lorePaperSheet: document.getElementById('lore-paper-sheet'),
       lorePaperLoc: document.getElementById('lore-paper-loc'),
       lorePaperTitle: document.getElementById('lore-paper-title'),
+      loreTornTop: document.getElementById('lore-torn-top'),
       lorePaperBody: document.getElementById('lore-paper-body'),
+      loreTornBottom: document.getElementById('lore-torn-bottom'),
+      lorePaperClue: document.getElementById('lore-paper-clue'),
       btnCloseLore: document.getElementById('btn-close-lore'),
+
+      storyFinaleModal: document.getElementById('story-finale-modal'),
+      storyFinaleTitle: document.getElementById('story-finale-title'),
+      storyFinaleCode: document.getElementById('story-finale-code'),
+      storyFinaleBody: document.getElementById('story-finale-body'),
+      btnCloseStoryFinale: document.getElementById('btn-close-story-finale'),
 
       inventoryModal: document.getElementById('inventory-modal'),
       invTitle: document.getElementById('inv-title'),
@@ -218,6 +254,7 @@ export class UIManager {
   }
 
   hideAllModals() {
+    if (this.onVoiceStop) this.onVoiceStop('lore');
     this.el.goreModal.classList.add('hidden');
     this.el.mainMenu.classList.add('hidden');
     this.el.pauseMenu.classList.add('hidden');
@@ -230,6 +267,7 @@ export class UIManager {
     this.el.inventoryModal.classList.add('hidden');
     if (this.el.skillsModal) this.el.skillsModal.classList.add('hidden');
     if (this.el.loreReaderModal) this.el.loreReaderModal.classList.add('hidden');
+    if (this.el.storyFinaleModal) this.el.storyFinaleModal.classList.add('hidden');
   }
 
   bindUIEvents() {
@@ -303,6 +341,18 @@ export class UIManager {
         this.activeSkillTab = 'perks';
         this.renderSkillsModal();
       });
+      if (this.el.tabBtnSkins) {
+        this.el.tabBtnSkins.addEventListener('click', () => {
+          this.activeSkillTab = 'skins';
+          this.renderSkillsModal();
+        });
+      }
+      if (this.el.tabBtnStory) {
+        this.el.tabBtnStory.addEventListener('click', () => {
+          this.activeSkillTab = 'story';
+          this.renderSkillsModal();
+        });
+      }
       this.el.tabBtnLore.addEventListener('click', () => {
         this.activeSkillTab = 'lore';
         this.renderSkillsModal();
@@ -315,6 +365,12 @@ export class UIManager {
 
     if (this.el.btnCloseLore) {
       this.el.btnCloseLore.addEventListener('click', () => {
+        if (this.handlers.onCloseLoreReader) this.handlers.onCloseLoreReader();
+      });
+    }
+
+    if (this.el.btnCloseStoryFinale) {
+      this.el.btnCloseStoryFinale.addEventListener('click', () => {
         if (this.handlers.onCloseLoreReader) this.handlers.onCloseLoreReader();
       });
     }
@@ -464,9 +520,22 @@ export class UIManager {
     }
     if (this.el.menuProfileBadge && this.progression) {
       const p = this.progression.data;
-      this.el.menuProfileBadge.textContent = isEn
-        ? `LV. ${p.level} • ${p.totalKills} KILLS`
-        : `NV. ${p.level} • ${p.totalKills} ABATES`;
+      const plat = this.progression.isPlatinumUnlocked?.();
+      const storyDone = Boolean(p.storyCompleted);
+      this.el.menuProfileBadge.classList.toggle('platinado', Boolean(plat));
+      if (plat) {
+        this.el.menuProfileBadge.textContent = isEn
+          ? `🏆 PLATINUM 100% • LV. ${p.level}`
+          : `🏆 PLATINA 100% • NV. ${p.level}`;
+      } else if (storyDone) {
+        this.el.menuProfileBadge.textContent = isEn
+          ? `★ STORY CLEARED • LV. ${p.level}`
+          : `★ HISTÓRIA ZERADA • NV. ${p.level}`;
+      } else {
+        this.el.menuProfileBadge.textContent = isEn
+          ? `LV. ${p.level} • ${p.totalKills} KILLS`
+          : `NV. ${p.level} • ${p.totalKills} ABATES`;
+      }
     }
   }
 
@@ -518,6 +587,54 @@ export class UIManager {
     this.syncDifficultySelector();
   }
 
+  setLoadingProgress(pct = 100, label = null) {
+    if (!this.el.loadingScreen) return;
+    this.el.loadingScreen.classList.remove('hidden');
+    if (this.el.loadingBarFill) this.el.loadingBarFill.style.width = `${Math.max(5, Math.min(100, pct))}%`;
+    if (label && this.el.loadingTitle) this.el.loadingTitle.textContent = label;
+  }
+
+  hideLoadingScreen() {
+    if (!this.el.loadingScreen) return;
+    this.el.loadingScreen.classList.add('hidden');
+  }
+
+  flashLoadingScreen(label = 'CARREGANDO CENÁRIO DA MATA...', durationMs = 320) {
+    if (!this.el.loadingScreen) return;
+    this.setLoadingProgress(100, label);
+    if (this.loadingFlashTimer) clearTimeout(this.loadingFlashTimer);
+    this.loadingFlashTimer = setTimeout(() => {
+      this.hideLoadingScreen();
+    }, durationMs);
+  }
+
+  setScoreboardVisible(visible, rows = [], metaText = '') {
+    if (!this.el.scoreboardOverlay) return;
+    this.el.scoreboardOverlay.classList.toggle('hidden', !visible);
+    if (!visible) return;
+    if (this.el.scoreboardMeta && metaText) this.el.scoreboardMeta.textContent = metaText;
+    if (!this.el.scoreboardTbody) return;
+    this.el.scoreboardTbody.replaceChildren();
+    for (const r of rows) {
+      const tr = document.createElement('tr');
+      if (r.isSelf) tr.className = 'self-row';
+      const cells = [
+        `${r.name}${r.isHost ? ' [HOST]' : ''}`,
+        r.status,
+        String(r.kills ?? 0),
+        String(r.deaths ?? 0),
+        String(r.revives ?? 0),
+        r.ping ? `${r.ping} ms` : 'LOCAL'
+      ];
+      for (const c of cells) {
+        const td = document.createElement('td');
+        td.textContent = c;
+        tr.appendChild(td);
+      }
+      this.el.scoreboardTbody.appendChild(tr);
+    }
+  }
+
   showMainMenu() {
     this.hideAllModals();
     this.el.hud.classList.add('hidden');
@@ -532,6 +649,8 @@ export class UIManager {
 
   showPauseMenu() {
     this.hideAllModals();
+    if (this.el.rifleScopeOverlay) this.el.rifleScopeOverlay.classList.add('hidden');
+    if (this.el.crosshair) this.el.crosshair.classList.remove('hidden');
     this.el.hud.classList.remove('hidden');
     this.el.pauseMenu.classList.remove('hidden');
   }
@@ -557,6 +676,16 @@ export class UIManager {
       : `${d.skillPoints} PONTOS DISPONÍVEIS`;
 
     this.el.tabBtnPerks.classList.toggle('active', this.activeSkillTab === 'perks');
+    if (this.el.tabBtnSkins) {
+      this.el.tabBtnSkins.classList.toggle('active', this.activeSkillTab === 'skins');
+    }
+    if (this.el.tabBtnStory) {
+      this.el.tabBtnStory.classList.toggle('active', this.activeSkillTab === 'story');
+      const fragCount = (d.storyFragments || []).length;
+      this.el.tabBtnStory.textContent = isEn
+        ? `PUZZLE (${fragCount}/${STORY_FRAGMENTS.length})`
+        : `QUEBRA-CABEÇA (${fragCount}/${STORY_FRAGMENTS.length})`;
+    }
     this.el.tabBtnLore.classList.toggle('active', this.activeSkillTab === 'lore');
     this.el.tabBtnAch.classList.toggle('active', this.activeSkillTab === 'ach');
     this.el.tabBtnLore.textContent = isEn
@@ -567,8 +696,58 @@ export class UIManager {
       : `CONQUISTAS (${d.achievements.length}/${ACHIEVEMENTS.length})`;
 
     this.el.tabPanePerks.classList.toggle('hidden', this.activeSkillTab !== 'perks');
+    if (this.el.tabPaneSkins) {
+      this.el.tabPaneSkins.classList.toggle('hidden', this.activeSkillTab !== 'skins');
+    }
+    if (this.el.tabPaneStory) {
+      this.el.tabPaneStory.classList.toggle('hidden', this.activeSkillTab !== 'story');
+    }
     this.el.tabPaneLore.classList.toggle('hidden', this.activeSkillTab !== 'lore');
     this.el.tabPaneAch.classList.toggle('hidden', this.activeSkillTab !== 'ach');
+
+    // Aba Uniformes / Skins (§7.14)
+    if (this.el.skinsGrid) {
+      this.el.skinsGrid.innerHTML = '';
+      for (const skin of Object.values(SKINS)) {
+        const unlocked = skin.isUnlocked(d);
+        const equipped = (d.selectedSkin || 'DEFAULT') === skin.id;
+        const card = document.createElement('div');
+        card.className = `perk-card${equipped ? ' maxed' : ''}`;
+
+        const hexCss = (n) => `#${n.toString(16).padStart(6, '0')}`;
+        const info = document.createElement('div');
+        info.innerHTML =
+          `<div class="skin-swatch-row">` +
+          `<span class="skin-swatch" style="background:${hexCss(skin.sleeveHex)}" title="Manga"></span>` +
+          `<span class="skin-swatch" style="background:${hexCss(skin.gloveHex)}" title="Luva"></span>` +
+          `<div class="perk-title">${isEn ? skin.nameEn : skin.namePt}</div>` +
+          `</div>` +
+          `<div class="perk-desc">${isEn ? skin.reqEn : skin.reqPt}</div>`;
+
+        const btn = document.createElement('button');
+        btn.className = `game-btn${unlocked && !equipped ? ' primary' : ''}`;
+        btn.textContent = equipped
+          ? isEn
+            ? 'EQUIPPED'
+            : 'EQUIPADO'
+          : unlocked
+            ? isEn
+              ? 'EQUIP'
+              : 'EQUIPAR'
+            : isEn
+              ? 'LOCKED'
+              : 'BLOQUEADO';
+        btn.disabled = !unlocked || equipped;
+        btn.addEventListener('click', () => {
+          if (this.progression.selectSkin(skin.id)) {
+            if (this.handlers.onSkinSelected) this.handlers.onSkinSelected(skin);
+            this.renderSkillsModal();
+          }
+        });
+        card.append(info, btn);
+        this.el.skinsGrid.appendChild(card);
+      }
+    }
 
     // Aba Perks
     this.el.perksGrid.innerHTML = '';
@@ -617,14 +796,86 @@ export class UIManager {
       this.el.loreList.appendChild(item);
     }
 
-    // Aba Conquistas
+    // Aba Quebra-Cabeca da Historia (Paginas Rasgadas — Dossie Eclipse)
+    if (this.el.storyPuzzleHeader && this.el.storyPuzzleGrid) {
+      const cipher = this.progression.getReconstructedCipher?.() || '__-__-__';
+      const fragsFound = d.storyFragments || [];
+      const allFound = fragsFound.length >= STORY_FRAGMENTS.length;
+      const statusTxt = d.storyCompleted
+        ? isEn
+          ? '★ STORY CLEARED — ECLIPSE DOSSIER TRANSMITTED!'
+          : '★ HISTÓRIA ZERADA — DOSSIÊ ECLIPSE TRANSMITIDO!'
+        : allFound
+          ? isEn
+            ? '⚡ ALL 6 PAGES ASSEMBLED! Tune the Cabin Military Radio (142.8 MHz) [E] to beat the story!'
+            : '⚡ TODAS AS 6 PÁGINAS MONTADAS! Vá ao Rádio Militar (142.8 MHz) na sala e aperte [E] para ZERAR A HISTÓRIA!'
+          : isEn
+            ? 'After a few minutes in-game, check beside Sgt. Elias in the attic for his Torn Field Book, then follow each clue.'
+            : 'Após alguns minutos de jogo, procure o Caderno Rasgado ao lado do Sargento Elias no sótão e siga as pistas.';
+      this.el.storyPuzzleHeader.innerHTML =
+        `<div><strong>${isEn ? STORY_META.titleEn : STORY_META.titlePt}</strong><div style="font-size:0.76rem;color:#c6d2db;margin-top:3px">${statusTxt}</div></div>` +
+        `<div class="story-cipher-pill">${isEn ? 'CODE' : 'SENHA'}: ${cipher}</div>`;
+
+      this.el.storyPuzzleGrid.innerHTML = '';
+      for (const frag of STORY_FRAGMENTS) {
+        const found = fragsFound.includes(frag.id);
+        const card = document.createElement('div');
+        card.className = `puzzle-piece-card${found ? '' : ' missing'}`;
+        if (found) {
+          card.innerHTML =
+            `<h4>✂ ${isEn ? frag.titleEn : frag.titlePt}</h4>` +
+            `<p>${isEn ? frag.bodyEn : frag.bodyPt}</p>` +
+            `<div class="puzzle-piece-clue">${isEn ? frag.clueEn : frag.cluePt}</div>`;
+        } else {
+          const prevFound =
+            frag.pieceNumber === 1 ||
+            fragsFound.includes(STORY_FRAGMENTS[frag.pieceNumber - 2]?.id);
+          const hintLine =
+            frag.pieceNumber === 1
+              ? isEn
+                ? 'CLUE: Appears beside Sgt. Elias in the cabin attic after a few minutes of survival.'
+                : 'PISTA: Surge ao lado do Sargento Elias no sótão após alguns minutos de partida.'
+              : prevFound
+                ? isEn
+                  ? STORY_FRAGMENTS[frag.pieceNumber - 2].clueEn
+                  : STORY_FRAGMENTS[frag.pieceNumber - 2].cluePt
+                : `${isEn ? 'Location' : 'Local'}: ${isEn ? frag.locEn : frag.locPt}`;
+          card.innerHTML =
+            `<h4>[ PEDAÇO RASGADO ${frag.pieceNumber}/6 — AUSENTE ]</h4>` +
+            `<p>${isEn ? 'Recover this torn sheet to reconstruct another section of the dossier.' : 'Encontre este trecho rasgado para encaixar mais uma parte da história.'}</p>` +
+            `<div class="puzzle-piece-clue">${hintLine}</div>`;
+        }
+        this.el.storyPuzzleGrid.appendChild(card);
+      }
+    }
+
+    // Aba Conquistas + Trofeu de Platina (100%)
+    if (this.el.achPlatinumBanner) {
+      const sum = this.progression.getCompletionSummary?.();
+      if (sum) {
+        this.el.achPlatinumBanner.classList.toggle('platinado', Boolean(sum.hasPlatinum));
+        this.el.achPlatinumBanner.innerHTML = sum.hasPlatinum
+          ? isEn
+            ? `🏆 <strong>PLATINUM UNLOCKED (100%)!</strong> Story cleared, all ${sum.coreTotal}/${sum.coreTotal} achievements &amp; Platinum Ghost uniform unlocked!`
+            : `🏆 <strong>JOGO PLATINADO (100%)!</strong> História zerada, todas as ${sum.coreTotal}/${sum.coreTotal} conquistas concluídas e traje Fantasma de Platina liberado!`
+          : isEn
+            ? `🏆 <strong>PLATINUM PROGRESS:</strong> ${sum.coreUnlocked}/${sum.coreTotal} Core Achievements (${sum.percent}%) • Story Pages ${sum.storyCount}/${sum.storyTotal} • Uniforms ${sum.skinsUnlocked}/${sum.skinsTotal}`
+            : `🏆 <strong>PROGRESSO DA PLATINA:</strong> ${sum.coreUnlocked}/${sum.coreTotal} Conquistas Base (${sum.percent}%) • Páginas da História ${sum.storyCount}/${sum.storyTotal} • Uniformes ${sum.skinsUnlocked}/${sum.skinsTotal}`;
+      }
+    }
+
     this.el.achGrid.innerHTML = '';
-    for (const ach of ACHIEVEMENTS) {
+    const orderedAch = [
+      ...ACHIEVEMENTS.filter((a) => a.isPlatinum),
+      ...ACHIEVEMENTS.filter((a) => !a.isPlatinum)
+    ];
+    for (const ach of orderedAch) {
       const unlocked = d.achievements.includes(ach.id);
       const card = document.createElement('div');
-      card.className = `ach-card${unlocked ? ' unlocked' : ''}`;
+      card.className = `ach-card${ach.isPlatinum ? ' platinum-card' : ''}${unlocked ? ' unlocked' : ''}`;
+      const icon = ach.isPlatinum ? (unlocked ? '🏆 ' : '🔒 ') : unlocked ? '★ ' : '○ ';
       card.innerHTML =
-        `<h4>${unlocked ? '★ ' : '○ '}${isEn ? ach.nameEn : ach.namePt}</h4>` +
+        `<h4>${icon}${isEn ? ach.nameEn : ach.namePt}</h4>` +
         `<p>${isEn ? ach.descEn : ach.descPt}</p>`;
       this.el.achGrid.appendChild(card);
     }
@@ -635,21 +886,82 @@ export class UIManager {
     const isEn = this.settings.language === 'en';
     this.hideAllModals();
     this.el.hud.classList.remove('hidden');
+    if (this.el.lorePaperSheet) this.el.lorePaperSheet.classList.remove('torn-fragment');
+    if (this.el.loreTornTop) this.el.loreTornTop.classList.add('hidden');
+    if (this.el.loreTornBottom) this.el.loreTornBottom.classList.add('hidden');
+    if (this.el.lorePaperClue) this.el.lorePaperClue.classList.add('hidden');
     this.el.lorePaperLoc.textContent = isEn ? note.locEn : note.locPt;
     this.el.lorePaperTitle.textContent = isEn ? note.titleEn : note.titlePt;
     this.el.lorePaperBody.textContent = isEn ? note.bodyEn : note.bodyPt;
     this.el.loreReaderModal.classList.remove('hidden');
   }
 
-  showAchievementToast(title, tag = 'CONQUISTA DESBLOQUEADA') {
+  openStoryFragmentReader(fragment) {
+    if (!fragment || !this.el.loreReaderModal) return;
+    const isEn = this.settings.language === 'en';
+    this.hideAllModals();
+    this.el.hud.classList.remove('hidden');
+    if (this.el.lorePaperSheet) this.el.lorePaperSheet.classList.add('torn-fragment');
+    this.el.lorePaperLoc.textContent = isEn ? fragment.locEn : fragment.locPt;
+    this.el.lorePaperTitle.textContent = isEn ? fragment.titleEn : fragment.titlePt;
+    if (this.el.loreTornTop) {
+      this.el.loreTornTop.textContent = isEn ? fragment.tornTopEn : fragment.tornTopPt;
+      this.el.loreTornTop.classList.remove('hidden');
+    }
+    this.el.lorePaperBody.textContent = isEn ? fragment.bodyEn : fragment.bodyPt;
+    if (this.el.loreTornBottom) {
+      this.el.loreTornBottom.textContent = isEn ? fragment.tornBottomEn : fragment.tornBottomPt;
+      this.el.loreTornBottom.classList.remove('hidden');
+    }
+    if (this.el.lorePaperClue) {
+      this.el.lorePaperClue.textContent = isEn ? fragment.clueEn : fragment.cluePt;
+      this.el.lorePaperClue.classList.remove('hidden');
+    }
+    this.el.loreReaderModal.classList.remove('hidden');
+    if (this.onVoiceTrigger && fragment.id) {
+      this.onVoiceTrigger(fragment.id, { channel: 'lore' });
+    }
+  }
+
+  openStoryFinaleModal() {
+    if (!this.el.storyFinaleModal) return;
+    const isEn = this.settings.language === 'en';
+    this.hideAllModals();
+    this.el.hud.classList.remove('hidden');
+    if (this.el.storyFinaleTitle) {
+      this.el.storyFinaleTitle.textContent = isEn
+        ? STORY_META.epilogueTitleEn
+        : STORY_META.epilogueTitlePt;
+    }
+    if (this.el.storyFinaleCode) {
+      this.el.storyFinaleCode.textContent = isEn
+        ? `OVERRIDE CODE TRANSMITTED: ${STORY_META.overrideCode}`
+        : `CÓDIGO TRANSMITIDO: ${STORY_META.overrideCode}`;
+    }
+    if (this.el.storyFinaleBody) {
+      this.el.storyFinaleBody.textContent = isEn
+        ? STORY_META.epilogueBodyEn
+        : STORY_META.epilogueBodyPt;
+    }
+    this.el.storyFinaleModal.classList.remove('hidden');
+    if (this.onVoiceTrigger) {
+      this.onVoiceTrigger('radio_story_finale_491782', { channel: 'radio', globalBroadcast: true });
+    }
+  }
+
+  showAchievementToast(title, tag = 'CONQUISTA DESBLOQUEADA', isPlatinum = false) {
     if (!this.el.achToast) return;
+    this.el.achToast.classList.toggle('platinum-toast', Boolean(isPlatinum));
     this.el.achToastTag.textContent = tag;
     this.el.achToastTitle.textContent = title;
     this.el.achToast.classList.remove('hidden');
     if (this.achToastTimeout) clearTimeout(this.achToastTimeout);
-    this.achToastTimeout = setTimeout(() => {
-      this.el.achToast.classList.add('hidden');
-    }, 4500);
+    this.achToastTimeout = setTimeout(
+      () => {
+        this.el.achToast.classList.add('hidden');
+      },
+      isPlatinum ? 6800 : 4500
+    );
   }
 
   showInventoryModal(inventory) {
@@ -833,12 +1145,12 @@ export class UIManager {
 
   showCredits() {
     this.hideAllModals();
-    this.el.infoTag.textContent = 'ARQUIVO TÉCNICO // BUILD 0.8.0';
+    this.el.infoTag.textContent = 'ARQUIVO TÉCNICO // BUILD 1.4.3 (LUNETA MIL-DOT DO RIFLE + VOZES PT-BR NATIVAS)';
     this.el.infoTitle.textContent = 'NOITE NA MATA — BODYCAM PS2';
     this.el.infoBody.innerHTML =
       `<div><strong>Engine 3D:</strong> Three.js + Cannon-es Ragdoll + GLSL Bodycam Fisheye/IR Pipeline</div>` +
-      `<div><strong>Áudio:</strong> Web Audio API 100% Procedural ( Batimento Cardíaco, Trovões, Gerador, Armas, Zumbis )</div>` +
-      `<div><strong>Sistemas v0.8.0:</strong> Ondas Progressivas Balanceadas, Visão Noturna IR [N], Empurrão [V], Molotov &amp; Granada, Gerador &amp; Rádio Militar, Eventos Climáticos, Perks, Diários e Co-op Online.</div>`;
+      `<div><strong>Áudio &amp; Dublagem PT-BR:</strong> 83 bancos reais (6 loops contínuos, 55 SFX táticos/terror, Rádio Militar 142.8 MHz e Dra. Helena regravados com vozes PT-BR nativas realistas, Sargento Elias 3D no sótão e Operador Bodycam 100% silencioso)</div>` +
+      `<div><strong>Edição v1.4.3:</strong> Mira Óptica Mil-Dot do Rifle de Caça (.308) com zoom variável 2.5x–6.0x, Prender Respiração [Shift] e lente IR verde-fósforo, Poço d'Água interativo, Supercélula &amp; Tornado F4.</div>`;
     this.el.infoModal.classList.remove('hidden');
   }
 
@@ -860,8 +1172,18 @@ export class UIManager {
     this.el.hud.classList.add('hidden');
     if (this.el.damageOverlay) this.el.damageOverlay.style.opacity = '0.45';
     const hcMsg = stats.hardcoreReset ? `<div style="color:#ff6b61"><strong>MODO HARDCORE:</strong> Progresso de nível reiniciado.</div>` : '';
+    const isEn = this.settings.language === 'en';
+    const causeLine =
+      stats.deathSource === 'tornado'
+        ? `<div style="color:#ff8478"><strong>${isEn ? 'Cause of Death' : 'Causa da Morte'}:</strong> ${
+            isEn
+              ? 'Swept away by the F4 Tornado (shelter inside the Cabin or Cellar!)'
+              : 'Arrancado pelo Tornado F4 (abrigue-se na Cabana ou Porão!)'
+          }</div>`
+        : '';
     this.el.deathStats.innerHTML =
       hcMsg +
+      causeLine +
       `<div><strong>Dia Alcançado:</strong> Dia ${stats.dayNumber}</div>` +
       `<div><strong>Noites Sobrevividas:</strong> ${stats.nightsCompleted}</div>` +
       `<div><strong>Infectados Eliminados:</strong> ${stats.zombiesKilled || 0}</div>` +
@@ -906,7 +1228,8 @@ export class UIManager {
     }
     const sum = cabin.getBarricadeSummary(barricade);
     this.el.barricadeBox.classList.remove('hidden');
-    this.el.barricadeLabel.textContent = `BARRICADA: ${sum.count}/${sum.maxPlanks} • ${sum.pct}%`;
+    const wireBadge = sum.hasBarbedWire ? ' • ⚡ ARAME FARPADO' : '';
+    this.el.barricadeLabel.textContent = `BARRICADA: ${sum.count}/${sum.maxPlanks} • ${sum.pct}%${wireBadge}`;
     this.el.barricadeFill.style.width = `${sum.pct}%`;
     return sum;
   }
@@ -979,19 +1302,84 @@ export class UIManager {
     this.el.cabinDist.style.color =
       cycleState.isNight && cabinDist > CONFIG.HORDE_TRIGGER_DISTANCE ? '#ff5f57' : '';
 
-    // Evento ativo no topo
+    // Evento ativo no topo (incluindo Supercélula / Tornado F4 e Chuva Densa)
     if (this.el.eventPill) {
+      const isEn = this.settings.language === 'en';
       if (cycleState.activeEvent) {
-        const evNames = {
-          STORM: '⚡ TEMPESTADE ELÉTRICA',
-          BLOOD_MOON: '🩸 LUA DE SANGUE',
-          BLACKOUT: '⚠ APAGÃO NA CABANA'
-        };
+        const evNames = isEn
+          ? {
+              STORM: '⚡ THUNDERSTORM',
+              HEAVY_RAIN: '🌧 HEAVY DOWNPOUR',
+              BLOOD_MOON: '🩸 BLOOD MOON',
+              BLACKOUT: '⚠ CABIN BLACKOUT',
+              TORNADO: '🌪 F4 TORNADO — SEEK SHELTER!'
+            }
+          : {
+              STORM: '⚡ TEMPESTADE ELÉTRICA',
+              HEAVY_RAIN: '🌧 CHUVA TORRENCIAL',
+              BLOOD_MOON: '🩸 LUA DE SANGUE',
+              BLACKOUT: '⚠ APAGÃO NA CABANA',
+              TORNADO: '🌪 TORNADO F4 — PROCURE ABRIGO!'
+            };
         this.el.eventPill.textContent = evNames[cycleState.activeEvent] || cycleState.activeEvent;
+        this.el.eventPill.classList.remove('hidden');
+      } else if (
+        cycleState.tornado &&
+        cycleState.tornado.willSpawn &&
+        cycleState.tornado.phase === 'FORMING' &&
+        cycleState.tornado.formation >= 0.42
+      ) {
+        const pct = Math.round(cycleState.tornado.formation * 100);
+        this.el.eventPill.textContent = isEn
+          ? `☁ SUPERCELL FORMING OVERHEAD (${pct}%)`
+          : `☁ SUPERCÉLULA SE FORMANDO NO CÉU (${pct}%)`;
         this.el.eventPill.classList.remove('hidden');
       } else {
         this.el.eventPill.classList.add('hidden');
       }
+    }
+
+    if (this.el.downedBanner) {
+      this.el.downedBanner.classList.toggle('hidden', !player.isDowned);
+      if (player.isDowned) {
+        this.el.downedBanner.textContent = `⚠ ABATIDO — SANGRANDO (${Math.ceil(player.bleedoutTimer)}s) — AGUARDE REANIMAÇÃO!`;
+      }
+    }
+
+    // Luneta Tatica Mil-Dot do Rifle de Caca (.308)
+    const scopeVisible =
+      (player.scopeProgress || 0) >= 0.72 &&
+      player.equippedItemId === 'hunting_rifle' &&
+      !player.inventoryOpen &&
+      !player.isDead &&
+      !player.isDowned;
+    if (this.el.rifleScopeOverlay) {
+      this.el.rifleScopeOverlay.classList.toggle('hidden', !scopeVisible);
+      if (scopeVisible) {
+        this.el.rifleScopeOverlay.classList.toggle('ir-mode', Boolean(player.nightVisionOn));
+        const isEn = this.settings.language === 'en';
+        const zoomTxt = (player.scopeZoomLevel || 3.5).toFixed(1);
+        if (this.el.rifleScopeZoomLbl) {
+          this.el.rifleScopeZoomLbl.textContent = `OPTIC ${zoomTxt}x [SCROLL]`;
+        }
+        if (this.el.rifleScopeBreathLbl) {
+          if (player.isHoldingBreath) {
+            this.el.rifleScopeBreathLbl.textContent = isEn ? '◉ BREATH STEADY' : '◉ RESPIRAÇÃO FIRME';
+            this.el.rifleScopeBreathLbl.classList.add('holding');
+          } else {
+            this.el.rifleScopeBreathLbl.textContent = isEn
+              ? '[SHIFT] HOLD BREATH'
+              : '[SHIFT] PRENDER RESPIRAÇÃO';
+            this.el.rifleScopeBreathLbl.classList.remove('holding');
+          }
+        }
+      }
+    }
+    if (this.el.crosshair) {
+      this.el.crosshair.classList.toggle('hidden', scopeVisible);
+    }
+    if (this.el.hudHotbar && this.el.hudHotbar.parentElement) {
+      this.el.hudHotbar.parentElement.style.opacity = scopeVisible ? '0' : '';
     }
 
     const phaseWord = cycleState.isNight ? this.t('nightLabel') : this.t('dayLabel');
@@ -1066,6 +1454,11 @@ export class UIManager {
           this.el.ammoSub.textContent = this.t('reloading');
         } else if (combatState.loaded <= 0 && combatState.reserve <= 0) {
           this.el.ammoSub.textContent = this.t('outOfAmmo');
+        } else if (activeItem.itemId === 'hunting_rifle') {
+          this.el.ammoSub.innerHTML =
+            this.settings.language === 'en'
+              ? `<kbd>RMB</kbd>/<kbd>Z</kbd> SCOPE • <kbd>R</kbd> RELOAD`
+              : `<kbd>DIR</kbd>/<kbd>Z</kbd> LUNETA • <kbd>R</kbd> RECARREGAR`;
         } else {
           this.el.ammoSub.innerHTML = `<kbd>R</kbd> RECARREGAR`;
         }
@@ -1132,18 +1525,75 @@ export class UIManager {
     } else if (focus.type === 'radio') {
       this.el.barricadeBox.classList.add('hidden');
       const r = focus.radio;
-      this.el.promptText.textContent = '[E] SINTONIZAR RÁDIO MILITAR (142.8 MHz)';
-      this.el.promptSub.textContent =
-        r.cooldown > 0
-          ? `Próximo pedido de Suprimento Aéreo em ${Math.ceil(r.cooldown)}s`
-          : cycleState.isNight
-            ? 'Sinal limpo! Pressione [E] para previsão e solicitar Queda de Suprimentos!'
-            : 'Boletim meteorológico • Pedido aéreo disponível ao anoitecer';
+      if (this.progression?.canCompleteStory?.()) {
+        this.el.promptText.textContent = '[E] TRANSMITIR DOSSIÊ ECLIPSE (CÓDIGO 49-17-82)';
+        this.el.promptText.style.color = '#ffe082';
+        this.el.promptSub.textContent = '★ Quebra-cabeça completo (6/6)! Pressione [E] para ZERAR A HISTÓRIA!';
+      } else {
+        this.el.promptText.textContent = '[E] SINTONIZAR RÁDIO MILITAR (142.8 MHz)';
+        this.el.promptSub.textContent =
+          r.cooldown > 0
+            ? `Próximo pedido de Suprimento Aéreo em ${Math.ceil(r.cooldown)}s`
+            : cycleState.isNight
+              ? 'Sinal limpo! Pressione [E] para previsão e solicitar Queda de Suprimentos!'
+              : 'Boletim meteorológico • Pedido aéreo disponível ao anoitecer';
+      }
+    } else if (focus.type === 'story_fragment') {
+      this.el.barricadeBox.classList.add('hidden');
+      this.el.promptText.textContent = focus.isBook
+        ? '[E] LER CADERNO DE PÁGINAS RASGADAS (SGT. ELIAS)'
+        : '[E] RECOLHER PÁGINA RASGADA DO QUEBRA-CABEÇA';
+      this.el.promptText.style.color = '#ffd97d';
+      this.el.promptSub.textContent = '+65 XP • Reconstrói o Dossiê Operação Eclipse [K]';
     } else if (focus.type === 'note') {
       this.el.barricadeBox.classList.add('hidden');
       this.el.promptText.textContent = '[E] LER REGISTRO DE SOBREVIVENTE';
       this.el.promptText.style.color = '#f5d98e';
       this.el.promptSub.textContent = '+45 XP • Salvo permanentemente nos Diários [K]';
+    } else if (focus.type === 'npc') {
+      this.el.barricadeBox.classList.add('hidden');
+      const npc = focus.npc;
+      this.el.promptText.textContent = `[E] ${this.settings.language === 'en' ? npc.nameEn : npc.namePt}`;
+      this.el.promptText.style.color = '#9be884';
+      const giftReady = npc.lastGiftDay < (cycleState.dayNumber || 1);
+      const canGiveFinalPage =
+        this.progression &&
+        !this.progression.hasStoryFragment('frag_elias_confession') &&
+        this.progression.hasStoryFragment('frag_elias_book') &&
+        ((this.progression.data.storyFragments || []).length >= 3 || npc.tradesDone >= 1);
+      this.el.promptSub.textContent = canGiveFinalPage
+        ? '★ Sargento Elias tem a ÚLTIMA PÁGINA RASGADA para te entregar!'
+        : giftReady
+          ? 'Receber Suprimento de Vigia gratuito • Dá cobertura de rifle à noite!'
+          : 'Trocar 2x Sucata ou 2x Tábua por Munição Tática';
+    } else if (focus.type === 'well') {
+      this.el.barricadeBox.classList.add('hidden');
+      const isEn = this.settings.language === 'en';
+      const wellRef = focus.wellObj || focus.well;
+      const cd = Math.ceil(wellRef?.cooldown || 0);
+      if (cd > 0) {
+        this.el.promptText.textContent = isEn
+          ? `OLD WELL REFILLING (${cd}s)`
+          : `POÇO ENCHENDO (${cd}s)`;
+        this.el.promptText.style.color = '#9fb6c8';
+        this.el.promptSub.textContent = isEn
+          ? 'Underground spring water recharging...'
+          : 'Água subterrânea acumulando no fundo do poço...';
+      } else {
+        this.el.promptText.textContent = isEn
+          ? '[E] DRAW FRESH WELL WATER (+38 THIRST)'
+          : '[E] PUXAR ÁGUA FRESCA DO POÇO (+38 SEDE)';
+        this.el.promptText.style.color = '#8ce2ff';
+        this.el.promptSub.textContent = isEn
+          ? 'Clean cold groundwater • 45s refill cooldown'
+          : 'Água fria potável na clareira • Recarga de 45s';
+      }
+    } else if (focus.type === 'peer_downed') {
+      this.el.barricadeBox.classList.add('hidden');
+      const pName = (focus.peer?.name || 'Aliado').toUpperCase();
+      this.el.promptText.textContent = `[SEGURE E] REANIMAR ${pName}`;
+      this.el.promptText.style.color = '#ff8b7b';
+      this.el.promptSub.textContent = 'Restaura o aliado ao combate (+30 XP)';
     } else if (focus.type === 'trap') {
       this.el.barricadeBox.classList.add('hidden');
       const tr = focus.trap;
@@ -1174,13 +1624,16 @@ export class UIManager {
       if (w.barricade.planks.length > 0) {
         this.el.promptText.textContent = `${wName}`;
         const parts = [];
-        if (w.barricade.planks.length < CONFIG.MAX_BARRICADE_PLANKS) parts.push(this.t('promptNailPlank'));
+        if (w.barricade.planks.length < CONFIG.MAX_BARRICADE_PLANKS) parts.push('[SEGURE E / B] +TÁBUA');
+        if (sum && !sum.hasBarbedWire && inventory?.hasItem('barbed_wire', 1)) {
+          parts.push('[B] +ARAME FARPADO');
+        }
         if (sum && sum.needsRepair) parts.push(this.t('promptRepairBarricade'));
         parts.push(this.t('promptRemovePlank'));
         this.el.promptSub.textContent = parts.join(' • ');
       } else {
         this.el.promptText.textContent = `${w.isOpen ? this.t('promptCloseWindow') : this.t('promptOpenWindow')} (${wName})`;
-        this.el.promptSub.textContent = this.t('promptNailPlank');
+        this.el.promptSub.textContent = '[SEGURE E / B] PREGAR TÁBUA';
       }
     } else if (focus.type === 'door') {
       const d = focus.door;
@@ -1190,7 +1643,10 @@ export class UIManager {
       if (d.barricade && d.barricade.planks.length > 0) {
         this.el.promptText.textContent = `${doorName}: ${this.t('promptBarricadedDoor')}`;
         const subParts = [];
-        if (d.barricade.planks.length < CONFIG.MAX_BARRICADE_PLANKS) subParts.push('[SEGURE E] +TÁBUA');
+        if (d.barricade.planks.length < CONFIG.MAX_BARRICADE_PLANKS) subParts.push('[SEGURE E / B] +TÁBUA');
+        if (sum && !sum.hasBarbedWire && inventory?.hasItem('barbed_wire', 1)) {
+          subParts.push('[B] +ARAME FARPADO');
+        }
         if (sum && sum.needsRepair) subParts.push(this.t('promptRepairBarricade'));
         this.el.promptSub.textContent = subParts.join(' • ');
       } else if (d.isLocked && !d.isOpen) {

@@ -1,7 +1,13 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
-import { clamp, lerp } from './utils.js';
-import { ITEMS, createItemMesh3D, createFirstPersonHandMesh, createLeftHandMesh } from './items.js';
+import { CONFIG } from './config.js?v=1.4.3';
+import { clamp, lerp } from './utils.js?v=1.4.3';
+import {
+  ITEMS,
+  createItemMesh3D,
+  createFirstPersonHandMesh,
+  createLeftHandMesh,
+  applyOperativeSkinToHands
+} from './items.js?v=1.4.3';
 
 const ANIM_DURATIONS = {
   equip: 0.24,
@@ -61,6 +67,11 @@ export class PlayerController {
     this.nightVisionOn = false;
     this.irLight = null;
     this.shoveCooldown = 0;
+    this.secondWindCooldown = 0;
+    this.tornadoPullX = 0;
+    this.tornadoPullZ = 0;
+    this.tornadoCameraRoll = 0;
+    this.nearFireplace = false;
     this.yawVel = 0;
     this.pitchVel = 0;
     this.breathPhase = 0;
@@ -68,6 +79,11 @@ export class PlayerController {
     // Etapa 3: sangramento, dano, invulnerabilidade curta, shake e morte
     this.isBleeding = false;
     this.isDead = false;
+    this.isDowned = false;
+    this.bleedoutTimer = 0;
+    this.coopAlivePeers = 0;
+    this.meleeCharging = false;
+    this.meleeChargeTime = 0;
     this.deathAnimProgress = 0;
     this.invulnTimer = 0;
     this.damageFlash = 0;
@@ -85,6 +101,15 @@ export class PlayerController {
     this.isPointerLocked = false;
     this.isMouseDragging = false;
     this.isPrimaryMouseDown = false;
+    this.isScopeHeld = false;
+    this.isScopeToggled = false;
+    this.scopeZoomLevel = 3.5;
+    this.scopeProgress = 0;
+    this.isHoldingBreath = false;
+    this.scopeSwayPhase = 0;
+    this.scopeSwayYaw = 0;
+    this.scopeSwayPitch = 0;
+    this.lastAppliedCameraFov = 0;
     this.enabled = false;
     this.inventoryOpen = false;
 
@@ -166,7 +191,13 @@ export class PlayerController {
     this.onBoundaryWarning = null;
     this.onEmitNoise = null;
     this.onPlayerDeath = null;
+    this.onPlayerDowned = null;
     this.onPlayerHurt = null;
+    this.onPlayerSfx = null;
+    this.onNpcInteract = null;
+    this.onQuickBarricadeKey = null;
+    this.isMoving = false;
+    this.wasAirborne = false;
     this.boundaryWarnCooldown = 0;
 
     this.bindEvents();
@@ -206,11 +237,21 @@ export class PlayerController {
 
   triggerShove() {
     if (this.isDead || this.shoveCooldown > 0) return false;
+    const isCriticalHp = this.health > 0 && this.health <= this.maxHealth * 0.28;
+    const secondWindReady = isCriticalHp && this.secondWindCooldown <= 0;
     const cost = Math.round(12 * (this.perkModifiers?.staminaCostMult || 1.0));
-    if (this.stamina < 6 && this.adrenalineTimer <= 0) return false;
-    if (this.adrenalineTimer <= 0) {
+    if (this.stamina < 6 && this.adrenalineTimer <= 0 && !secondWindReady) return false;
+
+    let forceMult = this.perkModifiers?.shoveForceMult || 1.0;
+    if (secondWindReady) {
+      this.secondWindCooldown = 16.0;
+      this.stamina = Math.min(this.maxStamina, this.stamina + 18);
+      forceMult *= 1.35;
+      if (this.onSecondWind) this.onSecondWind();
+    } else if (this.adrenalineTimer <= 0) {
       this.stamina = Math.max(0, this.stamina - cost);
     }
+
     this.shoveCooldown = 0.85;
     this.playActionAnimation('shove');
     if (this.onShove) {
@@ -219,7 +260,7 @@ export class PlayerController {
       forward.y = 0;
       if (forward.lengthSq() < 0.001) forward.set(0, 0, -1);
       else forward.normalize();
-      this.onShove(origin, forward, this.perkModifiers?.shoveForceMult || 1.0);
+      this.onShove(origin, forward, forceMult);
     }
     return true;
   }
@@ -240,6 +281,20 @@ export class PlayerController {
     } else {
       this.stamina = Math.min(this.maxStamina, this.stamina);
     }
+  }
+
+  refreshOperativeSkin(skinDef) {
+    applyOperativeSkinToHands(this.textures, skinDef);
+    if (this.viewmodelAnchor && this.leftHandGroup) {
+      const wasVis = this.leftHandGroup.visible;
+      this.viewmodelAnchor.remove(this.leftHandGroup);
+      this.leftHandGroup = createLeftHandMesh(this.textures);
+      this.leftHandGroup.visible = wasVis;
+      this.viewmodelAnchor.add(this.leftHandGroup);
+    }
+    const curItem = this.equippedItemId;
+    this.displayedItemId = null;
+    if (curItem) this.buildDisplayedViewmodel(curItem, false);
   }
 
   setupViewmodel() {
@@ -271,7 +326,36 @@ export class PlayerController {
   }
 
   toggleFlashlight() {
-    return this.setFlashlight(!this.flashlightOn);
+    const next = this.setFlashlight(!this.flashlightOn);
+    if (this.onPlayerSfx) this.onPlayerSfx('flashlight', next);
+    return next;
+  }
+
+  tryJump() {
+    if (this.isDead || this.isDowned || this.isCrouching || this.inventoryOpen) return false;
+    const supportY = this.collision.getSupportHeight(this.position.x, this.position.z, this.position.y);
+    if (Math.abs(this.position.y - supportY) > 0.09 || this.velocityY > 0.2) return false;
+    if (this.stamina < 8 && this.adrenalineTimer <= 0) return false;
+    if (
+      !this.collision.canStandUp(
+        this.position.x,
+        this.position.y + 0.45,
+        this.position.z,
+        CONFIG.PLAYER_RADIUS,
+        this.currentHeight
+      )
+    ) {
+      return false;
+    }
+    if (this.adrenalineTimer <= 0) {
+      this.stamina = Math.max(0, this.stamina - 8);
+    }
+    this.velocityY = 5.15;
+    this.wasAirborne = true;
+    this.fallPeakY = this.position.y;
+    if (this.onPlayerSfx) this.onPlayerSfx('jump');
+    if (this.onEmitNoise) this.onEmitNoise(this.position, 6.5, 'jump');
+    return true;
   }
 
   isConsumableHoldAnimation(type) {
@@ -286,8 +370,34 @@ export class PlayerController {
     );
   }
 
+  canUseRifleScope() {
+    return (
+      this.enabled &&
+      !this.inventoryOpen &&
+      !this.isDead &&
+      !this.isDowned &&
+      this.equippedItemId === 'hunting_rifle' &&
+      this.animState.type !== 'rifle_reload' &&
+      this.animState.type !== 'shove' &&
+      this.useAnimTimer <= 0
+    );
+  }
+
+  isAimingScope() {
+    return this.canUseRifleScope() && (this.isScopeHeld || this.isScopeToggled);
+  }
+
+  exitScope(clearHold = false) {
+    this.isScopeToggled = false;
+    if (clearHold) this.isScopeHeld = false;
+    this.isHoldingBreath = false;
+  }
+
   syncEquippedViewmodel(itemId) {
     const prevEquipped = this.equippedItemId;
+    if (prevEquipped !== itemId && itemId !== 'hunting_rifle') {
+      this.exitScope(true);
+    }
     this.equippedItemId = itemId;
 
     // Se estiver no meio da animacao de consumir/armar o ultimo item da pilha, mantem o modelo 3D visivel ate terminar!
@@ -434,6 +544,7 @@ export class PlayerController {
 
     if (playEquip && (!this.animState.type || this.animState.type === 'equip')) {
       this.playActionAnimation('equip');
+      if (this.onPlayerSfx) this.onPlayerSfx('equip', itemId);
     }
   }
 
@@ -583,14 +694,40 @@ export class PlayerController {
     }
 
     if (this.health <= 0 && !this.isDead) {
+      if (this.coopAlivePeers > 0 && !this.isDowned && !opts.instantKill) {
+        this.isDowned = true;
+        this.bleedoutTimer = 35.0;
+        this.health = 1;
+        this.isPrimaryMouseDown = false;
+        this.meleeCharging = false;
+        this.meleeChargeTime = 0;
+        if (this.onPlayerDowned) this.onPlayerDowned(true);
+        return true;
+      }
+      this.isDowned = false;
       this.isDead = true;
       this.deathAnimProgress = 0;
       this.isPrimaryMouseDown = false;
+      this.meleeCharging = false;
+      this.meleeChargeTime = 0;
       this.unlockPointer();
       if (this.onPlayerDeath) {
         this.onPlayerDeath(opts.source || 'zombie');
       }
     }
+    return true;
+  }
+
+  reviveFromDowned(healthFraction = 0.45) {
+    if (!this.isDowned && !this.isDead) return false;
+    this.isDowned = false;
+    this.isDead = false;
+    this.bleedoutTimer = 0;
+    this.deathAnimProgress = 0;
+    this.isBleeding = false;
+    this.health = Math.max(25, Math.round(this.maxHealth * healthFraction));
+    this.invulnTimer = 2.5;
+    if (this.onPlayerDowned) this.onPlayerDowned(false);
     return true;
   }
 
@@ -616,6 +753,13 @@ export class PlayerController {
     this.shoveCooldown = 0;
     this.isBleeding = false;
     this.isDead = false;
+    this.isDowned = false;
+    this.bleedoutTimer = 0;
+    this.meleeCharging = false;
+    this.meleeChargeTime = 0;
+    this.exitScope(true);
+    this.scopeProgress = 0;
+    this.scopeZoomLevel = 3.5;
     this.deathAnimProgress = 0;
     this.invulnTimer = 0;
     this.damageFlash = 0;
@@ -673,6 +817,10 @@ export class PlayerController {
         if (e.button === 0) {
           this.isMouseDragging = true;
           this.requestLock();
+        } else if (e.button === 2 && this.equippedItemId === 'hunting_rifle') {
+          this.isScopeHeld = true;
+          this.requestLock();
+          if (this.onPlayerSfx) this.onPlayerSfx('scope_toggle', true);
         }
         return;
       }
@@ -681,7 +829,12 @@ export class PlayerController {
         this.isPrimaryMouseDown = true;
         this.handlePrimaryAction();
       } else if (e.button === 2) {
-        if (this.equippedItemId === 'bear_trap' || this.equippedItemId === 'spike_trap') {
+        if (this.equippedItemId === 'hunting_rifle') {
+          const wasAiming = this.isAimingScope();
+          this.isScopeHeld = true;
+          this.isScopeToggled = false;
+          if (!wasAiming && this.onPlayerSfx) this.onPlayerSfx('scope_toggle', true);
+        } else if (this.equippedItemId === 'bear_trap' || this.equippedItemId === 'spike_trap') {
           if (this.onPlaceTrap) this.onPlaceTrap();
         } else if (this.onUseActiveConsumable) {
           this.onUseActiveConsumable();
@@ -694,7 +847,27 @@ export class PlayerController {
     });
 
     window.addEventListener('mouseup', (e) => {
-      if (e.button === 0) this.isPrimaryMouseDown = false;
+      if (e.button === 0) {
+        this.isPrimaryMouseDown = false;
+        if (this.meleeCharging) {
+          const isHeavy = this.meleeChargeTime >= 0.36;
+          this.meleeCharging = false;
+          this.meleeChargeTime = 0;
+          if (!this.isDead && !this.isDowned && !this.inventoryOpen) {
+            if (this.onPrimaryCombatAction) {
+              this.onPrimaryCombatAction('melee', false, isHeavy);
+            } else {
+              this.triggerSwing();
+            }
+          }
+        }
+      } else if (e.button === 2) {
+        if (this.isScopeHeld) {
+          this.isScopeHeld = false;
+          this.isHoldingBreath = false;
+          if (!this.isScopeToggled && this.onPlayerSfx) this.onPlayerSfx('scope_toggle', false);
+        }
+      }
       this.isMouseDragging = false;
     });
 
@@ -702,6 +875,20 @@ export class PlayerController {
       'wheel',
       (e) => {
         if (!this.enabled || this.inventoryOpen || this.isDead) return;
+        if (this.scopeProgress > 0.35 && this.equippedItemId === 'hunting_rifle') {
+          if (Math.abs(e.deltaY) > 1) {
+            const prevZoom = this.scopeZoomLevel;
+            this.scopeZoomLevel = clamp(
+              Math.round((this.scopeZoomLevel + (e.deltaY < 0 ? 0.5 : -0.5)) * 2) / 2,
+              2.5,
+              6.0
+            );
+            if (this.scopeZoomLevel !== prevZoom && this.onPlayerSfx) {
+              this.onPlayerSfx('scope_zoom', this.scopeZoomLevel);
+            }
+          }
+          return;
+        }
         if (Math.abs(e.deltaY) > 1 && this.onCycleHotbar) {
           this.onCycleHotbar(e.deltaY > 0 ? 1 : -1);
         }
@@ -713,7 +900,11 @@ export class PlayerController {
       if (!this.enabled || this.inventoryOpen || this.isDead) return;
       if (!this.isPointerLocked && !this.isMouseDragging) return;
 
-      const sens = 0.0021 * (this.settings.mouseSensitivity || 1.0);
+      const zoomSlowdown =
+        this.scopeProgress > 0.01
+          ? lerp(1.0, 1.0 / Math.max(1.2, this.scopeZoomLevel * 0.92), this.scopeProgress)
+          : 1.0;
+      const sens = 0.0021 * (this.settings.mouseSensitivity || 1.0) * zoomSlowdown;
       const dyaw = -e.movementX * sens;
       const dpitch = -e.movementY * sens;
       this.yaw += dyaw;
@@ -740,12 +931,23 @@ export class PlayerController {
         this.toggleNightVision();
       } else if (e.code === 'KeyV' && !e.repeat) {
         this.triggerShove();
+      } else if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        this.tryJump();
+      } else if (e.code === 'KeyB' && !e.repeat) {
+        if (this.onQuickBarricadeKey) this.onQuickBarricadeKey();
       } else if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) {
         this.wantsCrouch = e.code === 'KeyC' ? !this.wantsCrouch : true;
       } else if (e.code === 'KeyQ' && !e.repeat) {
         if (this.onUseActiveConsumable) this.onUseActiveConsumable();
       } else if (e.code === 'KeyG' && !e.repeat) {
         if (this.onDropActiveItem) this.onDropActiveItem();
+      } else if (e.code === 'KeyZ' && !e.repeat) {
+        if (this.equippedItemId === 'hunting_rifle' && this.canUseRifleScope()) {
+          this.isScopeToggled = !this.isScopeToggled;
+          if (!this.isScopeToggled) this.isScopeHeld = false;
+          if (this.onPlayerSfx) this.onPlayerSfx('scope_toggle', this.isScopeToggled);
+        }
       } else if (e.code === 'KeyR' && !e.repeat) {
         this.handleReloadOrRepairKey();
       } else if (e.code === 'KeyE' && !e.repeat) {
@@ -770,7 +972,7 @@ export class PlayerController {
           !this.inventoryOpen &&
           !this.isDead &&
           !this.interactHoldTriggered &&
-          this.interactHoldTime < 0.30
+          (this.interactHoldTime < 0.30 || this.focusedInteractable?.type === 'well')
         ) {
           this.triggerShortInteract();
         }
@@ -787,13 +989,15 @@ export class PlayerController {
       this.keys.clear();
       this.isMouseDragging = false;
       this.isPrimaryMouseDown = false;
+      this.isScopeHeld = false;
+      this.isHoldingBreath = false;
       this.isHoldingInteract = false;
       this.isHoldingRemove = false;
     });
   }
 
   handlePrimaryAction(fromAutoHold = false) {
-    if (this.isDead) return;
+    if (this.isDead || this.isDowned) return;
     const def = this.equippedItemId ? ITEMS[this.equippedItemId] : null;
 
     // 1. Armadilha selecionada: posiciona no chao
@@ -803,21 +1007,21 @@ export class PlayerController {
 
     // 2. Arma de fogo selecionada: dispara via CombatSystem
     if (def && def.type === 'ranged' && this.onPrimaryCombatAction) {
-      this.onPrimaryCombatAction('ranged', fromAutoHold);
+      this.onPrimaryCombatAction('ranged', fromAutoHold, false);
       return;
     }
 
     // 2b. Arremessavel selecionado (Molotov / Granada): arremessa!
     if (!fromAutoHold && def && def.type === 'throwable' && this.onPrimaryCombatAction) {
-      this.onPrimaryCombatAction('throwable', false);
+      this.onPrimaryCombatAction('throwable', false, false);
       return;
     }
 
     if (fromAutoHold) return;
 
-    // 3. Mirando em barricada com martelo para reparar/fortificar
+    // 3. Mirando em barricada com martelo ou arame farpado para reparar/fortificar
     const target = this.focusedInteractable;
-    if (target && this.equippedItemId === 'hammer') {
+    if (target && (this.equippedItemId === 'hammer' || this.equippedItemId === 'barbed_wire')) {
       const barr = target.barricade || (target.door && target.door.barricade) || null;
       if (barr && barr.planks.length > 0 && this.onBarricadeStrike) {
         const handled = this.onBarricadeStrike(barr);
@@ -833,12 +1037,9 @@ export class PlayerController {
       if (this.onUseActiveConsumable(true)) return;
     }
 
-    // 5. Ataque corpo-a-corpo (faca, martelo, pe-de-cabra, machado ou empurrao desarmado)
-    if (this.onPrimaryCombatAction) {
-      this.onPrimaryCombatAction('melee', false);
-    } else {
-      this.triggerSwing();
-    }
+    // 5. Inicia janela de ataque corpo-a-corpo Leve (<0.36s) vs Pesado Carregado (>=0.36s, §7.4)
+    this.meleeCharging = true;
+    this.meleeChargeTime = 0;
   }
 
   handleReloadOrRepairKey() {
@@ -947,6 +1148,12 @@ export class PlayerController {
       this.onRadioInteract(f.radio);
     } else if (f.type === 'note' && this.onNoteInteract) {
       this.onNoteInteract(f.noteId, f.noteObj);
+    } else if (f.type === 'story_fragment' && this.onStoryFragmentInteract) {
+      this.onStoryFragmentInteract(f.fragmentId, f.fragObj);
+    } else if (f.type === 'npc' && this.onNpcInteract) {
+      this.onNpcInteract(f.npc);
+    } else if (f.type === 'well' && this.onWellInteract) {
+      this.onWellInteract(f.wellObj || f.well);
     } else if (f.type === 'container' && f.container.searched && this.onContainerSearch) {
       this.onContainerSearch(f.container);
     }
@@ -969,6 +1176,7 @@ export class PlayerController {
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 1.85);
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 3.2);
     if (this.shoveCooldown > 0) this.shoveCooldown = Math.max(0, this.shoveCooldown - dt);
+    if (this.secondWindCooldown > 0) this.secondWindCooldown = Math.max(0, this.secondWindCooldown - dt);
     this.yawVel = lerp(this.yawVel, 0, clamp(dt * 9.5, 0, 1));
     this.pitchVel = lerp(this.pitchVel, 0, clamp(dt * 9.5, 0, 1));
     this.breathPhase += dt * (this.health < this.maxHealth * 0.35 ? 3.8 : 1.55);
@@ -980,8 +1188,31 @@ export class PlayerController {
       return;
     }
 
+    // Estado Abatido em Co-op (§7.13): rasteja lento enquanto aguarda socorro de aliado
+    if (this.isDowned) {
+      this.bleedoutTimer -= dt;
+      if (this.bleedoutTimer <= 0) {
+        this.isDowned = false;
+        this.health = 0;
+        this.takeDamage(5, { bypassInvuln: true, instantKill: true, source: 'bleedout' });
+        return;
+      }
+    }
+
+    // Carregamento de golpe corpo-a-corpo pesado (>=0.36s, auto-dispara em 0.90s)
+    if (this.meleeCharging && this.isPrimaryMouseDown && !this.inventoryOpen && !this.isDowned) {
+      this.meleeChargeTime += dt;
+      if (this.meleeChargeTime >= 0.90) {
+        this.meleeCharging = false;
+        this.meleeChargeTime = 0;
+        if (this.onPrimaryCombatAction) {
+          this.onPrimaryCombatAction('melee', false, true);
+        }
+      }
+    }
+
     // Disparo automatico continuo (ex: Submetralhadora 9mm segurando botao esquerdo)
-    if (this.isPrimaryMouseDown && !this.inventoryOpen && this.isPointerLocked) {
+    if (this.isPrimaryMouseDown && !this.inventoryOpen && this.isPointerLocked && !this.isDowned) {
       const def = this.equippedItemId ? ITEMS[this.equippedItemId] : null;
       if (def && def.type === 'ranged' && def.autoFire) {
         this.handlePrimaryAction(true);
@@ -1070,25 +1301,57 @@ export class PlayerController {
     const moving = forwardInput !== 0 || rightInput !== 0;
     const shiftHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
 
+    const aimingScope = this.isAimingScope();
+    this.scopeProgress = aimingScope
+      ? Math.min(1, this.scopeProgress + dt * 9.2)
+      : Math.max(0, this.scopeProgress - dt * 10.5);
+
     if (this.stamina <= 0.5 && this.adrenalineTimer <= 0) this.sprintExhausted = true;
     if (this.stamina >= 16 || this.adrenalineTimer > 0) this.sprintExhausted = false;
 
-    this.isSprinting = moving && shiftHeld && !this.isCrouching && !this.sprintExhausted && forwardInput >= 0;
+    // Quando mirando com o Scope do Rifle, Shift prende a respiração para estabilizar a retícula!
+    this.isHoldingBreath =
+      this.scopeProgress >= 0.65 && shiftHeld && (this.stamina > 4.0 || this.adrenalineTimer > 0);
+
+    this.isSprinting =
+      !aimingScope &&
+      this.scopeProgress < 0.2 &&
+      moving &&
+      shiftHeld &&
+      !this.isCrouching &&
+      !this.sprintExhausted &&
+      forwardInput >= 0;
 
     const wellFedMult = (this.hunger > 35 ? 1.0 : 0.65) * (this.thirst > 35 ? 1.0 : 0.60);
     const weightDrainMult = this.isOverweight ? 1.35 : 1.0;
 
+    // Calor reconfortante da Lareira da Cabana (-4.72, 0.68, 3.68): +25% regeneracao de folego!
+    const distFireplace = Math.hypot(this.position.x - -4.72, this.position.z - 3.68);
+    this.nearFireplace =
+      distFireplace < 3.2 &&
+      Math.abs(this.position.x) < 5.85 &&
+      Math.abs(this.position.z) < 4.85 &&
+      this.position.y >= -0.2 &&
+      this.position.y < 2.6;
+    const fireplaceMult = this.nearFireplace ? 1.25 : 1.0;
+
     if (this.isSprinting && this.adrenalineTimer <= 0) {
       const drainMult = (this.perkModifiers?.staminaCostMult || 1.0) * weightDrainMult;
       this.stamina = Math.max(0, this.stamina - CONFIG.STAMINA_DRAIN_RATE * drainMult * dt);
+    } else if (this.isHoldingBreath && this.adrenalineTimer <= 0) {
+      this.stamina = Math.max(0, this.stamina - 6.2 * dt);
     } else {
-      const regenBoost = this.adrenalineTimer > 0 ? 2.2 : wellFedMult;
+      const regenBoost = (this.adrenalineTimer > 0 ? 2.2 : wellFedMult) * fireplaceMult;
       this.stamina = Math.min(this.maxStamina, this.stamina + CONFIG.STAMINA_REGEN_RATE * regenBoost * dt);
     }
 
     let speed = CONFIG.PLAYER_SPEED;
-    if (this.isCrouching) speed = CONFIG.PLAYER_CROUCH_SPEED;
+    if (this.isDowned) speed = 0.72;
+    else if (this.isCrouching) speed = CONFIG.PLAYER_CROUCH_SPEED;
     else if (this.isSprinting) speed = CONFIG.PLAYER_SPRINT_SPEED;
+    if (this.scopeProgress > 0.05) {
+      speed *= lerp(1.0, 0.58, this.scopeProgress);
+    }
 
     if (this.isOverweight) speed *= 0.82;
     if (this.adrenalineTimer > 0) speed *= 1.14;
@@ -1097,10 +1360,12 @@ export class PlayerController {
     const prevX = this.position.x;
     const prevZ = this.position.z;
 
-    let totalMoveX = this.knockVelX * dt;
-    let totalMoveZ = this.knockVelZ * dt;
+    let totalMoveX = (this.knockVelX + this.tornadoPullX) * dt;
+    let totalMoveZ = (this.knockVelZ + this.tornadoPullZ) * dt;
     this.knockVelX = lerp(this.knockVelX, 0, clamp(dt * 9, 0, 1));
     this.knockVelZ = lerp(this.knockVelZ, 0, clamp(dt * 9, 0, 1));
+    this.tornadoPullX = lerp(this.tornadoPullX, 0, clamp(dt * 7, 0, 1));
+    this.tornadoPullZ = lerp(this.tornadoPullZ, 0, clamp(dt * 7, 0, 1));
 
     if (moving) {
       const len = Math.hypot(forwardInput, rightInput);
@@ -1142,25 +1407,49 @@ export class PlayerController {
     }
 
     const supportY = this.collision.getSupportHeight(this.position.x, this.position.z, this.position.y);
-    if (this.position.y <= supportY + 0.04) {
+    if (this.position.y <= supportY + 0.04 && this.velocityY <= 0.05) {
       const dropHeight = this.fallPeakY - supportY;
       if (dropHeight > 3.15 && this.velocityY < -6.5) {
         const dmg = Math.round((dropHeight - 3.0) * 12);
         this.takeDamage(dmg, { bypassInvuln: true, source: 'fall' });
       }
+      if (this.wasAirborne && dropHeight > 0.32) {
+        if (this.onPlayerSfx) this.onPlayerSfx('land', dropHeight);
+        if (this.onEmitNoise) this.onEmitNoise(this.position, Math.min(14, 5 + dropHeight * 2.5), 'land');
+      }
+      this.wasAirborne = false;
       this.position.y = lerp(this.position.y, supportY, clamp(dt * 18, 0, 1));
       this.velocityY = 0;
       this.fallPeakY = this.position.y;
     } else {
+      this.wasAirborne = true;
       this.fallPeakY = Math.max(this.fallPeakY, this.position.y);
       this.velocityY -= 19.6 * dt;
-      this.position.y += this.velocityY * dt;
+      const nextY = this.position.y + this.velocityY * dt;
+      if (
+        this.velocityY > 0 &&
+        !this.collision.canStandUp(
+          this.position.x,
+          nextY,
+          this.position.z,
+          CONFIG.PLAYER_RADIUS,
+          this.currentHeight
+        )
+      ) {
+        this.velocityY = 0;
+      } else {
+        this.position.y = nextY;
+      }
       if (this.position.y < supportY) {
         const dropHeight = this.fallPeakY - supportY;
         if (dropHeight > 3.15) {
           const dmg = Math.round((dropHeight - 3.0) * 12);
           this.takeDamage(dmg, { bypassInvuln: true, source: 'fall' });
         }
+        if (dropHeight > 0.32 && this.onPlayerSfx) {
+          this.onPlayerSfx('land', dropHeight);
+        }
+        this.wasAirborne = false;
         this.position.y = supportY;
         this.velocityY = 0;
         this.fallPeakY = supportY;
@@ -1168,6 +1457,7 @@ export class PlayerController {
     }
 
     const stepDist = Math.hypot(this.position.x - prevX, this.position.z - prevZ);
+    this.isMoving = stepDist > 0.002;
     this.distanceWalked += stepDist;
 
     // Emite ruido auditivo de passos para a IA sensorial dos zumbis
@@ -1882,48 +2172,112 @@ export class PlayerController {
     let eyeY = this.position.y + (this.currentHeight - CONFIG.PLAYER_EYE_OFFSET) + bobY + shakeY;
     let deathRoll = 0;
     let deathPitch = 0;
+    // Oscilacao respiratoria realista da Luneta (reduzida ao agachar e quase nula segurando Shift!)
+    if (this.scopeProgress > 0.01) {
+      const swayRate = this.isHoldingBreath ? 0.55 : this.isMoving ? 2.4 : 1.35;
+      this.scopeSwayPhase += dt * swayRate;
+      const baseAmp = this.isHoldingBreath
+        ? 0.00035
+        : (this.isCrouching ? 0.0017 : 0.0031) * (this.isMoving ? 1.85 : 1.0);
+      this.scopeSwayYaw = Math.sin(this.scopeSwayPhase) * baseAmp * this.scopeProgress;
+      this.scopeSwayPitch = Math.sin(this.scopeSwayPhase * 2.0) * baseAmp * 0.72 * this.scopeProgress;
+    } else {
+      this.scopeSwayYaw = 0;
+      this.scopeSwayPitch = 0;
+    }
+
+    const bobDamp = 1 - this.scopeProgress * 0.88;
+    const effBob = bobIntensity * bobDamp;
+    const breathYScoped = breathY * bobDamp;
+    const breathRollScoped = breathRoll * bobDamp;
+    const bobYScoped = useBob
+      ? (Math.sin(this.bobTimer) * 0.048 - Math.abs(Math.cos(this.bobTimer)) * 0.012) * effBob + breathYScoped
+      : 0;
+    const bobXScoped = useBob ? Math.cos(this.bobTimer * 0.5) * 0.028 * effBob : 0;
+    const stepRollScoped = useBob ? Math.sin(this.bobTimer * 0.5) * 0.016 * effBob : 0;
+
+    // Interpola suavemente o FOV optico da camera quando mirando com a luneta do Rifle .308
+    const baseFov = this.settings.fov || 76;
+    const scopedFov = clamp(baseFov / Math.max(1.5, this.scopeZoomLevel), 11, 36);
+    const targetFov = this.scopeProgress > 0.001 ? lerp(baseFov, scopedFov, this.scopeProgress) : baseFov;
+    if (Math.abs((this.camera.fov || 76) - targetFov) > 0.02) {
+      this.camera.fov = targetFov;
+      if (typeof this.camera.updateProjectionMatrix === 'function') {
+        this.camera.updateProjectionMatrix();
+      }
+      this.lastAppliedCameraFov = targetFov;
+    }
+
+    eyeY = this.position.y + (this.currentHeight - CONFIG.PLAYER_EYE_OFFSET) + bobYScoped + shakeY;
     if (this.isDead) {
       const d = this.deathAnimProgress * this.deathAnimProgress;
       eyeY = lerp(eyeY, this.position.y + 0.24, d);
       deathRoll = 1.18 * d;
       deathPitch = -0.32 * d;
+    } else if (this.isDowned) {
+      eyeY = lerp(eyeY, this.position.y + 0.42, 0.85);
+      deathRoll = 0.28;
+      deathPitch = -0.10;
     }
 
-    this.camera.position.set(this.position.x + bobX + shakeX, eyeY, this.position.z);
+    this.camera.position.set(this.position.x + bobXScoped + shakeX, eyeY, this.position.z);
     this.camera.rotation.order = 'YXZ';
-    this.camera.rotation.y = this.yaw;
-    this.camera.rotation.x = clamp(this.pitch + this.animCameraPitch + deathPitch, -1.52, 1.52);
-    this.camera.rotation.z = this.roll + stepRoll + breathRoll + this.animCameraRoll + deathRoll;
+    this.camera.rotation.y = this.yaw + this.scopeSwayYaw;
+    this.camera.rotation.x = clamp(
+      this.pitch + this.animCameraPitch + deathPitch + this.scopeSwayPitch,
+      -1.52,
+      1.52
+    );
+    this.camera.rotation.z =
+      (this.roll + stepRollScoped + breathRollScoped + this.animCameraRoll) * bobDamp +
+      deathRoll +
+      this.tornadoCameraRoll;
+    this.tornadoCameraRoll = lerp(this.tornadoCameraRoll, 0, clamp(dt * 6, 0, 1));
 
     if (this.holderGroup) {
-      this.holderGroup.visible = !this.isDead;
-      const swayX = clamp(-this.yawVel * 0.09, -0.035, 0.035);
-      const swayY = clamp(this.pitchVel * 0.08, -0.03, 0.03);
+      const hideForScope = this.scopeProgress >= 0.74 && this.equippedItemId === 'hunting_rifle';
+      this.holderGroup.visible = !this.isDead && !this.isDowned && !hideForScope;
+      const swayX = clamp(-this.yawVel * 0.09, -0.035, 0.035) * bobDamp;
+      const swayY = clamp(this.pitchVel * 0.08, -0.03, 0.03) * bobDamp;
+      const chargeAmt = this.meleeCharging ? clamp(this.meleeChargeTime / 0.42, 0, 1) : 0;
+      const chargeTremor = chargeAmt >= 0.85 ? (Math.random() - 0.5) * 0.006 : 0;
       this.holderGroup.position.set(
-        pose.px + swayX + Math.cos(this.bobTimer * 0.5) * 0.012 * bobIntensity,
-        pose.py + swayY + Math.sin(this.bobTimer) * 0.014 * bobIntensity,
-        pose.pz
+        pose.px + swayX + chargeAmt * 0.045 + chargeTremor + Math.cos(this.bobTimer * 0.5) * 0.012 * effBob,
+        pose.py + swayY + chargeAmt * 0.068 + Math.sin(this.bobTimer) * 0.014 * effBob,
+        pose.pz + chargeAmt * 0.055
       );
       this.holderGroup.rotation.set(
-        pose.rx + swayY * 1.4,
-        pose.ry + swayX * 1.8,
-        pose.rz - swayX * 1.2
+        pose.rx + swayY * 1.4 + chargeAmt * 0.36,
+        pose.ry + swayX * 1.8 - chargeAmt * 0.22,
+        pose.rz - swayX * 1.2 - chargeAmt * 0.18
       );
     }
 
-    this.viewmodelAnchor.position.set(0.24, -0.22, -0.42);
-    this.viewmodelAnchor.rotation.set(0, 0, 0);
+    if (this.scopeProgress > 0.001 && this.equippedItemId === 'hunting_rifle') {
+      const sp = clamp(this.scopeProgress / 0.74, 0, 1);
+      this.viewmodelAnchor.position.set(
+        lerp(0.24, 0.032, sp),
+        lerp(-0.22, -0.072, sp),
+        lerp(-0.42, -0.21, sp)
+      );
+      this.viewmodelAnchor.rotation.set(lerp(0, -0.02, sp), lerp(0, -0.10, sp), lerp(0, 0.02, sp));
+    } else {
+      this.viewmodelAnchor.position.set(0.24, -0.22, -0.42);
+      this.viewmodelAnchor.rotation.set(0, 0, 0);
+    }
 
     const camForward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
-    this.flashDir.lerp(camForward, clamp(dt * 13, 0, 1)).normalize();
+    this.flashDir.lerp(camForward, clamp(dt * (this.scopeProgress > 0.4 ? 24 : 13), 0, 1)).normalize();
 
     this.flashlight.position.set(
       this.camera.position.x,
       this.camera.position.y - 0.14,
       this.camera.position.z
     );
+    this.flashlight.distance = this.scopeProgress > 0.5 ? 58 : 34;
     this.flashlightTarget.position.copy(this.flashlight.position).addScaledVector(this.flashDir, 8);
     if (this.irLight) {
+      this.irLight.distance = this.scopeProgress > 0.5 ? 54 : 30;
       this.irLight.position.copy(this.camera.position).addScaledVector(this.flashDir, 0.35);
     }
   }

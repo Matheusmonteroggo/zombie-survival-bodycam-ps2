@@ -19,7 +19,7 @@ export class RagdollSystem {
   }
 
   // Colisores locais evitam duplicar toda a floresta para cada cadaver.
-  staticBox(rag, x, y, z, sx, sy, sz, angle = 0) {
+  staticBox(rag, x, y, z, sx, sy, sz, angle = 0, rotY = 0) {
     if (sx <= 0 || sy <= 0 || sz <= 0) return;
     const body = new CANNON.Body({
       mass: 0,
@@ -28,7 +28,7 @@ export class RagdollSystem {
     });
     body.addShape(new CANNON.Box(new CANNON.Vec3(sx / 2, sy / 2, sz / 2)));
     body.position.set(x, y, z);
-    if (angle) body.quaternion.setFromEuler(angle, 0, 0);
+    if (angle || rotY) body.quaternion.setFromEuler(angle, rotY, 0, 'YXZ');
     this.world.addBody(body);
     rag.statics.push(body);
   }
@@ -47,6 +47,21 @@ export class RagdollSystem {
         b.maxX - b.minX,
         b.maxY - b.minY,
         b.maxZ - b.minZ
+      );
+    }
+
+    for (const o of c.obbs || []) {
+      if (o.active === false || !near(o.cx, o.cz)) continue;
+      this.staticBox(
+        rag,
+        o.cx,
+        (o.minY + o.maxY) / 2,
+        o.cz,
+        o.hx * 2,
+        o.maxY - o.minY,
+        o.hz * 2,
+        0,
+        o.rotY || 0
       );
     }
 
@@ -364,41 +379,41 @@ export class RagdollSystem {
     const dirZ = mag > 0.02 ? iz : Math.cos(rag.corpse.root.rotation.y) * 0.35;
 
     if (zone === 'head') {
-      // Tiro letal na cabeca chicoteia o cranio e o tronco superior para tras!
-      hd.body.applyImpulse(new CANNON.Vec3(dirX * 4.8, 0.8, dirZ * 4.8), new CANNON.Vec3(0, 0.06, 0));
+      // Tiro letal na cabeca chicoteia o cranio e o tronco superior para tras sem ejetar o corpo de lugar!
+      hd.body.applyImpulse(new CANNON.Vec3(dirX * 3.2, 0.55, dirZ * 3.2), new CANNON.Vec3(0, 0.06, 0));
       torso.body.applyImpulse(
-        new CANNON.Vec3(dirX * 6.5, 0.6, dirZ * 6.5),
+        new CANNON.Vec3(dirX * 4.4, 0.4, dirZ * 4.4),
         new CANNON.Vec3(0, chestH * 0.42, 0)
       );
-      torso.body.angularVelocity.set(dirZ * 2.2, (Math.random() - 0.5) * 1.4, -dirX * 2.2);
+      torso.body.angularVelocity.set(dirZ * 1.85, (Math.random() - 0.5) * 1.2, -dirX * 1.85);
     } else if (zone === 'leftLeg' || zone === 'rightLeg') {
       // Tiro letal na perna/pe varre aquela perna para tras e faz o tronco capotar para a frente!
       const legNode = zone === 'leftLeg' ? ll : rl;
-      legNode.body.applyImpulse(new CANNON.Vec3(dirX * 6.2, 1.1, dirZ * 6.2), new CANNON.Vec3(0, -0.15, 0));
+      legNode.body.applyImpulse(new CANNON.Vec3(dirX * 4.2, 0.85, dirZ * 4.2), new CANNON.Vec3(0, -0.15, 0));
       torso.body.applyImpulse(
-        new CANNON.Vec3(-dirX * 2.2, -0.5, -dirZ * 2.2),
+        new CANNON.Vec3(-dirX * 1.6, -0.4, -dirZ * 1.6),
         new CANNON.Vec3(0, chestH * 0.35, 0)
       );
-      torso.body.angularVelocity.set(-dirZ * 2.4, zone === 'leftLeg' ? 1.2 : -1.2, dirX * 2.4);
+      torso.body.angularVelocity.set(-dirZ * 2.0, zone === 'leftLeg' ? 1.0 : -1.0, dirX * 2.0);
     } else if (zone === 'leftArm' || zone === 'rightArm') {
-      // Impacto no braco/ombro gira o tronco violentamente em torno do eixo vertical
+      // Impacto no braco/ombro gira o tronco em torno do eixo vertical
       const armNode = zone === 'leftArm' ? la : ra;
-      armNode.body.applyImpulse(new CANNON.Vec3(dirX * 4.2, 0.5, dirZ * 4.2), new CANNON.Vec3(0, -0.1, 0));
+      armNode.body.applyImpulse(new CANNON.Vec3(dirX * 3.0, 0.4, dirZ * 3.0), new CANNON.Vec3(0, -0.1, 0));
       torso.body.applyImpulse(
-        new CANNON.Vec3(dirX * 6.2, 0.4, dirZ * 6.2),
+        new CANNON.Vec3(dirX * 4.2, 0.3, dirZ * 4.2),
         new CANNON.Vec3(zone === 'leftArm' ? -0.16 : 0.16, chestH * 0.35, 0)
       );
-      torso.body.angularVelocity.y += (zone === 'leftArm' ? -1 : 1) * 3.2;
+      torso.body.angularVelocity.y += (zone === 'leftArm' ? -1 : 1) * 2.6;
     } else {
-      // Impacto central no torax/abdomen
+      // Impacto central no torax/abdomen — tomba naturalmente sobre o proprio eixo
       torso.body.applyImpulse(
-        new CANNON.Vec3(dirX * 8.2, 0.5, dirZ * 8.2),
+        new CANNON.Vec3(dirX * 5.2, 0.35, dirZ * 5.2),
         new CANNON.Vec3(0, chestH * 0.28, 0)
       );
       torso.body.angularVelocity.set(
-        dirZ * 1.65,
-        (Math.random() - 0.5) * 1.3,
-        -dirX * 1.65
+        dirZ * 1.45,
+        (Math.random() - 0.5) * 1.1,
+        -dirX * 1.45
       );
     }
   }
@@ -443,7 +458,18 @@ export class RagdollSystem {
     if (!this.active.length) return;
     this.world.step(1 / 60, Math.min(dt, 0.05), 3);
 
+    const maxBodySpeed = 5.6;
     for (const rag of this.active) {
+      for (const n of rag.nodes) {
+        const v = n.body.velocity;
+        const spd = Math.hypot(v.x, v.y, v.z);
+        if (spd > maxBodySpeed) {
+          const s = maxBodySpeed / spd;
+          v.x *= s;
+          v.y *= s;
+          v.z *= s;
+        }
+      }
       const ordered = [...rag.nodes].sort((a, b) => depth(a.part) - depth(b.part));
       for (const node of ordered) {
         const { name, part, body, offset, scale, bindLocalPos, hipInTorso } = node;

@@ -20,7 +20,8 @@ const BodycamShader = {
     nightVision: { value: 0 },
     autoExposure: { value: 1.0 },
     bloodMoon: { value: 0 },
-    lowHealth: { value: 0 }
+    lowHealth: { value: 0 },
+    scopeMode: { value: 0 }
   },
   vertexShader: `
     varying vec2 vUv;
@@ -39,6 +40,7 @@ const BodycamShader = {
     uniform float autoExposure;
     uniform float bloodMoon;
     uniform float lowHealth;
+    uniform float scopeMode;
     varying vec2 vUv;
 
     float hash(vec2 p) {
@@ -55,10 +57,11 @@ const BodycamShader = {
       float r2 = dot(pa, pa);
       float r4 = r2 * r2;
 
-      // Distorcao de barril grande-angular (Fisheye realista sem enjoar)
-      float k1 = 0.092 + recoil * 0.035;
-      float k2 = 0.028;
-      vec2 uv = 0.5 + p * (1.0 + k1 * r2 + k2 * r4) * 0.482;
+      // Distorcao de barril grande-angular (achata suavemente para lente optica retilinea na luneta do rifle)
+      float k1 = (0.092 + recoil * 0.035) * (1.0 - scopeMode * 0.85);
+      float k2 = 0.028 * (1.0 - scopeMode * 0.85);
+      float lensScale = mix(0.482, 0.498, scopeMode);
+      vec2 uv = 0.5 + p * (1.0 + k1 * r2 + k2 * r4) * lensScale;
 
       if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
@@ -190,9 +193,10 @@ export class BodycamPostFX {
     u.glitch.value = this.glitchBurst + (extra?.ambientGlitch || 0);
     u.recoil.value = this.recoilKick;
     u.nightVision.value = extra?.nightVision ? 1.0 : 0.0;
-    u.autoExposure.value = this.exposureSmooth;
+    u.autoExposure.value = this.exposureSmooth * (1.0 + (extra?.scopeMode || 0) * 0.16);
     u.bloodMoon.value = extra?.bloodMoon ? 1.0 : 0.0;
     u.lowHealth.value = extra?.lowHealth || 0.0;
+    u.scopeMode.value = extra?.scopeMode || 0.0;
 
     this.composer.render(dt);
   }

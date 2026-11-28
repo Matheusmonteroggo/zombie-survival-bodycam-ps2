@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
-import { clamp, lerp, applyBoxWorldUVs } from './utils.js';
+import { CONFIG } from './config.js?v=1.4.3';
+import { clamp, lerp, applyBoxWorldUVs } from './utils.js?v=1.4.3';
 
 export class CabinWorld {
   constructor(scene, collision, textures) {
@@ -22,7 +22,11 @@ export class CabinWorld {
     this.flameMeshes = [];
     this.generator = null;
     this.radio = null;
+    this.survivorNpc = null;
     this.loreNotes = [];
+    this.storyFragments = [];
+    this.eliasBookObj = null;
+    this.basementFragmentObj = null;
     this.blackoutActive = false;
     this.timeAcc = 0;
 
@@ -301,17 +305,27 @@ export class CabinWorld {
   buildCabinStructure() {
     const m = this.materials;
 
-    // Alicerce perimetral de pedra
-    this.addBlock(-6.12, 6.12, -0.55, 0.0, 4.88, 5.14, m.stone, false, false, 1.6);
-    this.addBlock(-6.12, 6.12, -0.55, 0.0, -5.14, -4.88, m.stone, false, false, 1.6);
-    this.addBlock(-6.14, -5.88, -0.55, 0.0, -5.12, 5.12, m.stone, false, false, 1.6);
-    this.addBlock(5.88, 6.14, -0.55, 0.0, -5.12, 5.12, m.stone, false, false, 1.6);
+    // Alicerce perimetral de pedra (colisor ativo ate Y=-0.55 impedindo passagem sob o piso)
+    this.addBlock(-6.12, 6.12, -0.55, 0.0, 4.88, 5.14, m.stone, true, true, 1.6);
+    this.addBlock(-6.12, 6.12, -0.55, 0.0, -5.14, -4.88, m.stone, true, true, 1.6);
+    this.addBlock(-6.14, -5.88, -0.55, 0.0, -5.12, 5.12, m.stone, true, true, 1.6);
+    this.addBlock(5.88, 6.14, -0.55, 0.0, -5.12, 5.12, m.stone, true, true, 1.6);
 
     const basementHole = { minX: 4.2, maxX: 5.6, minZ: 0.8, maxZ: 4.2 };
     this.addFloorWithHole(-6.0, 6.0, -5.0, 5.0, -0.2, 0.0, m.woodFloor, basementHole);
     this.collision.addFloor(-6.0, 6.0, -5.0, 5.0, 0.0, basementHole);
 
-    const atticHole = { minX: 1.2, maxX: 2.35, minZ: 0.8, maxZ: 4.2 };
+    const atticHole = { minX: 1.18, maxX: 2.56, minZ: -0.45, maxZ: 2.95 };
+    this.atticStairNav = {
+      minX: 1.18,
+      maxX: 2.56,
+      centerX: 1.87,
+      topZ: -0.45,
+      bottomZ: 2.95,
+      bottomEntryZ: 3.62,
+      topExitZ: -1.05,
+      clearWestX: 0.52
+    };
     this.addFloorWithHole(-6.0, 6.0, -5.0, 5.0, 2.84, 3.0, m.woodFloor, atticHole);
     this.collision.addFloor(-4.3, 4.3, -4.85, 4.85, 3.0, atticHole);
 
@@ -344,25 +358,30 @@ export class CabinWorld {
     ]);
 
     for (let z = -3.6; z <= 3.8; z += 2.4) {
-      this.addBlock(-5.9, 5.9, 2.74, 2.84, z - 0.07, z + 0.07, m.darkTimber, false, false);
+      if (z + 0.07 > atticHole.minZ && z - 0.07 < atticHole.maxZ) {
+        this.addBlock(-5.9, atticHole.minX, 2.74, 2.84, z - 0.07, z + 0.07, m.darkTimber, false, false);
+        this.addBlock(atticHole.maxX, 5.9, 2.74, 2.84, z - 0.07, z + 0.07, m.darkTimber, false, false);
+      } else {
+        this.addBlock(-5.9, 5.9, 2.74, 2.84, z - 0.07, z + 0.07, m.darkTimber, false, false);
+      }
     }
 
     // Coluna estrutural maciça do térreo até encostar no telhado inclinado no topo da escada do sótão
-    this.addBlock(0.92, 1.16, 0.0, 5.54, 0.68, 0.92, m.darkTimber, true, true, 1.4);
+    this.addBlock(0.90, 1.14, 0.0, 5.54, -0.57, -0.33, m.darkTimber, true, true, 1.4);
 
-    // Varanda frontal
-    this.addBlock(-2.8, 2.8, -0.18, -0.02, 5.0, 6.65, m.woodFloor, false, false, 1.8);
+    // Varanda frontal (com base solida sob o deck)
+    this.addBlock(-2.8, 2.8, -0.45, -0.02, 5.0, 6.65, m.woodFloor, true, true, 1.8);
     this.collision.addFloor(-2.8, 2.8, 5.0, 6.65, -0.02, null);
     this.collision.addRamp(-1.4, 1.4, 6.65, 7.25, -0.02, -0.16);
-    this.addBlock(-1.4, 1.4, -0.22, -0.08, 6.65, 7.2, m.darkTimber, false, false);
+    this.addBlock(-1.4, 1.4, -0.35, -0.08, 6.65, 7.2, m.darkTimber, false, true);
 
     this.addBlock(-2.75, -2.55, -0.02, 2.65, 6.45, 6.65, m.darkTimber, true, true);
     this.addBlock(2.55, 2.75, -0.02, 2.65, 6.45, 6.65, m.darkTimber, true, true);
-    this.addBlock(-2.8, -1.25, 0.0, 0.88, 6.5, 6.62, m.darkTimber, true, false);
-    this.addBlock(1.25, 2.8, 0.0, 0.88, 6.5, 6.62, m.darkTimber, true, false);
-    this.addBlock(-2.8, -2.68, 0.0, 0.88, 5.0, 6.62, m.darkTimber, true, false);
-    this.addBlock(2.68, 2.8, 0.0, 0.88, 5.0, 6.62, m.darkTimber, true, false);
-    this.addBlock(-2.9, 2.9, 2.62, 2.78, 4.95, 6.75, m.roof, false, true);
+    this.addBlock(-2.8, -1.25, 0.0, 0.88, 6.5, 6.62, m.darkTimber, true, true);
+    this.addBlock(1.25, 2.8, 0.0, 0.88, 6.5, 6.62, m.darkTimber, true, true);
+    this.addBlock(-2.8, -2.68, 0.0, 0.88, 5.0, 6.62, m.darkTimber, true, true);
+    this.addBlock(2.68, 2.8, 0.0, 0.88, 5.0, 6.62, m.darkTimber, true, true);
+    this.addBlock(-2.9, 2.9, 2.62, 2.78, 4.95, 6.75, m.roof, true, true);
 
     const slopeLen = Math.hypot(6.35, 3.25);
     const slopeAngle = Math.atan2(3.25, 6.35);
@@ -392,12 +411,13 @@ export class CabinWorld {
     this.buildGableWall(5.0, m.logWall);
     this.buildGableWall(-5.0, m.logWall);
 
-    this.collision.addBox(-4.35, -3.15, 4.22, 4.7, -4.9, 4.9, 'attic-eave');
-    this.collision.addBox(3.15, 4.35, 4.22, 4.7, -4.9, 4.9, 'attic-eave');
-    this.collision.addBox(-4.45, -4.25, 3.0, 4.6, -4.9, 4.9, 'attic-wall');
-    this.collision.addBox(4.25, 4.45, 3.0, 4.6, -4.9, 4.9, 'attic-wall');
-    this.collision.addBox(-4.4, 4.4, 3.0, 5.8, 4.88, 5.12, 'attic-gable');
-    this.collision.addBox(-4.4, 4.4, 3.0, 5.8, -5.12, -4.88, 'attic-gable');
+    // Colisores escalonados das águas inclinadas do telhado e oitões (impedem atravessar em pé ou agachado!)
+    this.collision.addBox(-3.85, -2.95, 4.18, 5.5, -5.05, 5.05, 'attic-eave');
+    this.collision.addBox(2.95, 3.85, 4.18, 5.5, -5.05, 5.05, 'attic-eave');
+    this.collision.addBox(-6.05, -3.82, 3.0, 5.5, -5.05, 5.05, 'attic-wall');
+    this.collision.addBox(3.82, 6.05, 3.0, 5.5, -5.05, 5.05, 'attic-wall');
+    this.collision.addBox(-6.05, 6.05, 3.0, 6.08, 4.88, 5.12, 'attic-gable');
+    this.collision.addBox(-6.05, 6.05, 3.0, 6.08, -5.12, -4.88, 'attic-gable');
 
     this.addBlock(-0.10, 0.10, 5.82, 6.04, -5.0, 5.0, m.darkTimber, false, false, 1.4);
   }
@@ -438,15 +458,15 @@ export class CabinWorld {
   buildStairsAndSublevels() {
     const m = this.materials;
 
-    // Piso e paredes de pedra do Porão
-    this.addBlock(-1.65, 5.88, -2.78, -2.6, -3.65, 4.55, m.stone, false, false, 1.6);
+    // Piso e paredes de pedra do Porão (todas com colisao e oclusao balistica)
+    this.addBlock(-1.65, 5.88, -2.78, -2.6, -3.65, 4.55, m.stone, false, true, 1.6);
     this.collision.addFloor(-1.5, 5.6, -3.5, 4.35, -2.6, null);
 
-    this.addBlock(-1.75, -1.5, -2.6, -0.2, -3.65, 4.55, m.stone, true, false, 1.6);
-    this.addBlock(5.60, 5.95, -2.6, -0.2, -3.65, 4.55, m.stone, true, false, 1.6);
-    this.addBlock(-1.75, 5.95, -2.6, -0.2, -3.78, -3.5, m.stone, true, false, 1.6);
-    this.addBlock(-1.75, 5.95, -2.6, -0.2, 4.35, 4.65, m.stone, true, false, 1.6);
-    this.addBlock(4.06, 4.22, -1.45, -0.2, 1.85, 4.38, m.stone, false, false, 1.6);
+    this.addBlock(-1.75, -1.5, -2.6, -0.2, -3.65, 4.55, m.stone, true, true, 1.6);
+    this.addBlock(5.60, 5.95, -2.6, -0.2, -3.65, 4.55, m.stone, true, true, 1.6);
+    this.addBlock(-1.75, 5.95, -2.6, -0.2, -3.78, -3.5, m.stone, true, true, 1.6);
+    this.addBlock(-1.75, 5.95, -2.6, -0.2, 4.35, 4.65, m.stone, true, true, 1.6);
+    this.addBlock(4.06, 4.22, -2.6, -0.2, 1.85, 4.38, m.stone, true, true, 1.6);
 
     // ESCADA DO PORÃO: degraus + espelhos fechados + duas vigas inclinadas laterais (banzos) + pilares de apoio!
     this.collision.addRamp(4.25, 5.55, 0.8, 4.2, -2.6, 0.0);
@@ -459,71 +479,78 @@ export class CabinWorld {
       const yTop = lerp(-2.6, 0.0, (i + 0.5) / bSteps);
       const yPrev = lerp(-2.6, 0.0, Math.max(0, (i - 0.5) / bSteps));
       // Pisada + espelho fechado
-      this.addBlock(4.22, 5.60, yTop - 0.08, yTop, z0, z1 + 0.04, m.furnitureWood, false, false, 1.0);
+      this.addBlock(4.22, 5.60, yTop - 0.08, yTop, z0, z1 + 0.04, m.furnitureWood, false, true, 1.0);
       this.addBlock(4.24, 5.58, Math.min(yPrev, yTop - 0.24), yTop - 0.07, z0, z0 + 0.08, m.darkTimber, false, false, 1.0);
     }
     this.addInclinedBeam(4.24, -2.55, 0.82, -0.08, 4.20, 0.11, 0.24, m.darkTimber);
     this.addInclinedBeam(5.55, -2.55, 0.82, -0.08, 4.20, 0.11, 0.24, m.darkTimber);
-    this.addBlock(4.18, 4.32, -2.6, -1.18, 2.32, 2.48, m.darkTimber, false, false, 1.2);
+    this.addBlock(4.18, 4.32, -2.6, -1.18, 2.32, 2.48, m.darkTimber, true, true, 1.2);
 
-    this.addBlock(4.08, 4.2, 0.0, 0.92, 0.75, 4.2, m.darkTimber, true, false);
-    this.addBlock(4.08, 5.65, 0.0, 0.92, 0.72, 0.84, m.darkTimber, true, false);
+    this.addBlock(4.08, 4.2, 0.0, 0.92, 0.75, 4.2, m.darkTimber, true, true);
+    this.addBlock(4.08, 5.65, 0.0, 0.92, 0.72, 0.84, m.darkTimber, true, true);
+    // Guarda lateral da descida do porão (impede cair pela lateral antes do fundo Z=0.8..1.85)
+    this.collision.addBox(4.06, 4.22, -1.65, 0.92, 1.55, 4.2, 'basement-stair-guard');
 
-    // ESCADA DO SÓTÃO COM SUSTENTAÇÃO COMPLETA DE MADEIRA (zero aparência de degraus voando!):
-    // - 2 vigas inclinadas laterais maciças (banzos) do chão (Z=4.22, Y=0.05) ao piso do sótão (Z=0.80, Y=2.92)
-    // - Espelhos fechados conectando cada degrau
-    // - Pilares verticais de madeira + travessa horizontal apoiando o meio e o topo da escada
-    // - Corrimãos inclinados acompanhando a subida + balaustres verticais!
-    this.collision.addRamp(1.22, 2.32, 0.8, 4.2, 3.0, 0.0);
+    // ESCADA DO SÓTÃO LARGA E RECUADA (amplo hall livre de ~1.93m na base Z=2.95..4.88 para jogador e zumbis!):
+    // - Vão livre de 1.38m de largura (X=1.18..2.56) permitindo passagem fluida de todas as classes de zumbis
+    // - 2 vigas inclinadas laterais maciças (banzos) do chão (Z=2.99, Y=0.04) ao piso do sótão (Z=-0.45, Y=2.88)
+    // - Espelhos fechados conectando cada degrau + pilares/corrimãos fora do canal de subida
+    this.collision.addRamp(1.18, 2.56, -0.45, 2.95, 3.0, 0.0);
     const aSteps = 13;
     for (let i = 0; i < aSteps; i++) {
       const t0 = i / aSteps;
       const t1 = (i + 1) / aSteps;
-      const z0 = lerp(0.8, 4.2, t0);
-      const z1 = lerp(0.8, 4.2, t1);
+      const z0 = lerp(-0.45, 2.95, t0);
+      const z1 = lerp(-0.45, 2.95, t1);
       const yTop = lerp(3.0, 0.0, (i + 0.5) / aSteps);
       const yNext = lerp(3.0, 0.0, Math.min(1, (i + 1.5) / aSteps));
       // Pisada em madeira + espelho traseiro ligando ao degrau inferior
-      this.addBlock(1.23, 2.32, yTop - 0.07, yTop, z0, z1 + 0.04, m.furnitureWood, false, true, 1.0);
-      this.addBlock(1.25, 2.30, Math.min(yNext, yTop - 0.25), yTop - 0.05, z1 - 0.04, z1 + 0.04, m.darkTimber, false, false, 1.0);
+      this.addBlock(1.18, 2.56, yTop - 0.07, yTop, z0, z1 + 0.04, m.furnitureWood, false, true, 1.0);
+      this.addBlock(1.20, 2.54, Math.min(yNext, yTop - 0.25), yTop - 0.05, z1 - 0.04, z1 + 0.04, m.darkTimber, false, false, 1.0);
     }
+    // Soleira larga de madeira na base da escada indicando a entrada ampla
+    this.addBlock(1.16, 2.58, 0.0, 0.03, 2.92, 3.16, m.furnitureWood, false, false, 1.0);
 
     // Vigas laterais inclinadas (banzos de sustentação) segurando todos os degraus de ponta a ponta
-    this.addInclinedBeam(1.20, 2.88, 0.80, 0.04, 4.24, 0.11, 0.26, m.darkTimber);
-    this.addInclinedBeam(2.35, 2.88, 0.80, 0.04, 4.24, 0.11, 0.26, m.darkTimber);
+    this.addInclinedBeam(1.14, 2.88, -0.45, 0.04, 2.99, 0.11, 0.26, m.darkTimber);
+    this.addInclinedBeam(2.60, 2.88, -0.45, 0.04, 2.99, 0.11, 0.26, m.darkTimber);
 
-    // Pilares verticais de madeira apoiando a escada no chão + travessas horizontais
-    // Par traseiro junto à chegada no sótão (Z = 0.82, Y = 0..2.92)
-    this.addBlock(2.28, 2.42, 0.0, 2.92, 0.74, 0.90, m.darkTimber, true, true, 1.2);
-    this.addBlock(1.16, 2.40, 2.66, 2.84, 0.75, 0.89, m.darkTimber, false, false, 1.2);
+    // Pilares verticais de madeira apoiando a escada no chão + travessas horizontais (sem obstruir o canal!)
+    // Par traseiro junto à chegada no sótão (Z = -0.43, Y = 0..2.92)
+    this.addBlock(2.58, 2.72, 0.0, 2.92, -0.51, -0.35, m.darkTimber, true, true, 1.2);
+    this.addBlock(1.12, 2.66, 2.66, 2.84, -0.50, -0.36, m.darkTimber, false, false, 1.2);
 
-    // Par intermediário de sustentação no meio do vão (Z = 2.36, Y = 0..1.52) + viga transversal sob os banzos!
-    this.addBlock(1.14, 1.28, 0.0, 1.52, 2.29, 2.43, m.darkTimber, true, true, 1.2);
-    this.addBlock(2.28, 2.42, 0.0, 1.52, 2.29, 2.43, m.darkTimber, true, true, 1.2);
-    this.addBlock(1.14, 2.42, 1.32, 1.48, 2.30, 2.42, m.darkTimber, true, false, 1.2);
+    // Par intermediário de sustentação no meio do vão (Z = 1.11, Y = 0..1.52) + viga transversal visual sob os banzos
+    this.addBlock(1.04, 1.17, 0.0, 1.52, 1.04, 1.18, m.darkTimber, true, true, 1.2);
+    this.addBlock(2.57, 2.70, 0.0, 1.52, 1.04, 1.18, m.darkTimber, true, true, 1.2);
+    this.addBlock(1.04, 2.70, 1.32, 1.48, 1.05, 1.17, m.darkTimber, false, false, 1.2);
 
     // Mão-francesa / escoras diagonais ligando os pilares intermediários à viga superior
-    this.addInclinedBeam(1.21, 2.72, 0.86, 1.42, 2.34, 0.08, 0.11, m.darkTimber);
-    this.addInclinedBeam(2.35, 2.72, 0.86, 1.42, 2.34, 0.08, 0.11, m.darkTimber);
+    this.addInclinedBeam(1.13, 2.72, -0.39, 1.42, 1.09, 0.08, 0.11, m.darkTimber);
+    this.addInclinedBeam(2.61, 2.72, -0.39, 1.42, 1.09, 0.08, 0.11, m.darkTimber);
 
-    // Pontaletes baixos na base da escada (Z = 4.18) + corrimãos inclinados acompanhando toda a subida!
-    this.addBlock(1.15, 1.26, 0.0, 0.96, 4.14, 4.26, m.darkTimber, true, false, 1.0);
-    this.addBlock(2.29, 2.40, 0.0, 0.96, 4.14, 4.26, m.darkTimber, true, false, 1.0);
-    this.addInclinedBeam(1.20, 3.82, 0.82, 0.92, 4.20, 0.07, 0.08, m.darkTimber);
-    this.addInclinedBeam(2.35, 3.82, 0.82, 0.92, 4.20, 0.07, 0.08, m.darkTimber);
+    // Pontaletes baixos na base da escada (Z = 2.95) + corrimãos inclinados acompanhando toda a subida!
+    this.addBlock(1.09, 1.18, 0.0, 0.96, 2.89, 3.01, m.darkTimber, false, false, 1.0);
+    this.addBlock(2.56, 2.65, 0.0, 0.96, 2.89, 3.01, m.darkTimber, false, false, 1.0);
+    this.addInclinedBeam(1.14, 3.82, -0.43, 0.92, 2.95, 0.07, 0.08, m.darkTimber);
+    this.addInclinedBeam(2.60, 3.82, -0.43, 0.92, 2.95, 0.07, 0.08, m.darkTimber);
     // Balaustres verticais ligando os banzos aos corrimãos
-    for (const bz of [1.55, 2.36, 3.25]) {
-      const frac = (bz - 0.82) / (4.20 - 0.82);
+    for (const bz of [0.30, 1.11, 2.00]) {
+      const frac = (bz - -0.43) / (2.95 - -0.43);
       const yBase = lerp(2.88, 0.08, frac);
       const yRail = lerp(3.82, 0.92, frac);
-      this.addBlock(1.17, 1.23, yBase, yRail, bz - 0.03, bz + 0.03, m.darkTimber, false, false, 1.0);
-      this.addBlock(2.32, 2.38, yBase, yRail, bz - 0.03, bz + 0.03, m.darkTimber, false, false, 1.0);
+      this.addBlock(1.11, 1.17, yBase, yRail, bz - 0.03, bz + 0.03, m.darkTimber, false, false, 1.0);
+      this.addBlock(2.57, 2.63, yBase, yRail, bz - 0.03, bz + 0.03, m.darkTimber, false, false, 1.0);
     }
 
-    // Guarda-corpo de madeira no piso superior do sótão
-    this.addBlock(1.14, 1.22, 3.0, 3.88, 0.92, 4.25, m.darkTimber, true, false);
-    this.addBlock(2.32, 2.42, 3.0, 3.88, 0.80, 4.25, m.darkTimber, true, false);
-    this.addBlock(1.14, 2.42, 3.0, 3.88, 4.18, 4.28, m.darkTimber, true, false);
+    // Guarda-corpo de madeira no piso superior do sótão + colisores laterais deixando 1.40m livres no centro
+    this.addBlock(1.08, 1.17, 3.0, 3.88, -0.33, 3.00, m.darkTimber, true, true);
+    this.addBlock(2.57, 2.66, 3.0, 3.88, -0.45, 3.00, m.darkTimber, true, true);
+    this.addBlock(1.08, 2.66, 3.0, 3.88, 2.93, 3.03, m.darkTimber, true, true);
+    this.collision.addBox(1.08, 1.17, 0.0, 2.65, 1.08, 2.85, 'attic-stair-rail-l-low');
+    this.collision.addBox(2.57, 2.66, 0.0, 2.65, 1.08, 2.85, 'attic-stair-rail-r-low');
+    this.collision.addBox(1.08, 1.17, 2.15, 3.88, -0.35, 1.08, 'attic-stair-rail-l-high');
+    this.collision.addBox(2.57, 2.66, 2.15, 3.88, -0.35, 1.08, 'attic-stair-rail-r-high');
   }
 
   buildFireplace() {
@@ -607,15 +634,16 @@ export class CabinWorld {
 
     this.addBlock(-4.35, -2.45, 0.0, 0.025, 2.75, 4.55, m.rugFabric, false, false, 1.2, false);
 
-    // Mesa da Sala + Cadeira
-    this.addBlock(-3.2, -1.6, 0.72, 0.8, 1.15, 2.35, m.furnitureWood, true, true, 1.2);
-    this.addBlock(-3.12, -3.0, 0.0, 0.72, 1.23, 1.35, m.darkTimber, false, false);
-    this.addBlock(-1.8, -1.68, 0.0, 0.72, 1.23, 1.35, m.darkTimber, false, false);
-    this.addBlock(-3.12, -3.0, 0.0, 0.72, 2.15, 2.27, m.darkTimber, false, false);
-    this.addBlock(-1.8, -1.68, 0.0, 0.72, 2.15, 2.27, m.darkTimber, false, false);
+    // Mesa da Sala + Cadeira (colisor de volume completo ate o chao + oclusao balistica)
+    this.addBlock(-3.2, -1.6, 0.72, 0.8, 1.15, 2.35, m.furnitureWood, false, true, 1.2);
+    this.collision.addBox(-3.2, -1.6, 0.0, 0.8, 1.15, 2.35, 'living-table');
+    this.addBlock(-3.12, -3.0, 0.0, 0.72, 1.23, 1.35, m.darkTimber, false, true);
+    this.addBlock(-1.8, -1.68, 0.0, 0.72, 1.23, 1.35, m.darkTimber, false, true);
+    this.addBlock(-3.12, -3.0, 0.0, 0.72, 2.15, 2.27, m.darkTimber, false, true);
+    this.addBlock(-1.8, -1.68, 0.0, 0.72, 2.15, 2.27, m.darkTimber, false, true);
 
-    this.addBlock(-2.65, -2.15, 0.0, 0.46, 0.58, 1.06, m.furnitureWood, true, false);
-    this.addBlock(-2.65, -2.15, 0.46, 0.95, 0.58, 0.68, m.darkTimber, true, false);
+    this.addBlock(-2.65, -2.15, 0.0, 0.46, 0.58, 1.06, m.furnitureWood, true, true);
+    this.addBlock(-2.65, -2.15, 0.46, 0.95, 0.58, 0.68, m.darkTimber, true, true);
 
     // Estante da Sala
     this.addBlock(-5.86, -5.32, 0.0, 2.05, -0.05, 0.95, m.furnitureWood, true, true, 1.2);
@@ -624,17 +652,18 @@ export class CabinWorld {
 
     // Cozinha
     this.addBlock(5.15, 5.88, 0.0, 0.86, -4.1, -0.6, m.darkTimber, true, true, 1.2);
-    this.addBlock(5.10, 5.88, 0.86, 0.93, -4.15, -0.55, m.porcelain, false, false, 1.2);
+    this.addBlock(5.10, 5.88, 0.86, 0.93, -4.15, -0.55, m.porcelain, true, true, 1.2);
     this.addBlock(5.22, 5.76, 0.93, 0.99, -2.45, -1.75, m.ironMetal, false, false);
     this.addBlock(5.72, 5.80, 0.99, 1.22, -2.14, -2.06, m.ironMetal, false, false);
     this.addBlock(5.56, 5.76, 1.18, 1.23, -2.14, -2.06, m.ironMetal, false, false);
-    this.addBlock(5.36, 5.88, 1.68, 2.42, -4.05, -2.6, m.furnitureWood, true, false, 1.2);
-    this.addBlock(1.85, 3.05, 0.0, 0.76, -3.95, -2.75, m.furnitureWood, true, false, 1.2);
+    this.addBlock(5.36, 5.88, 1.68, 2.42, -4.05, -2.6, m.furnitureWood, true, true, 1.2);
+    this.addBlock(1.85, 3.05, 0.0, 0.76, -3.95, -2.75, m.furnitureWood, true, true, 1.2);
 
     // Quarto
-    const bedFrame = this.addBlock(-5.82, -3.75, 0.0, 0.44, -4.75, -3.35, m.darkTimber, true, true, 1.2);
-    this.addBlock(-5.82, -5.66, 0.44, 1.15, -4.75, -3.35, m.darkTimber, true, false, 1.2);
-    const mattress = this.addBlock(-5.64, -3.82, 0.44, 0.64, -4.7, -3.4, m.mattressRed, false, false, 1.2);
+    const bedFrame = this.addBlock(-5.82, -3.75, 0.0, 0.44, -4.75, -3.35, m.darkTimber, false, true, 1.2);
+    this.collision.addBox(-5.82, -3.75, 0.0, 0.64, -4.75, -3.35, 'bedroom-bed');
+    this.addBlock(-5.82, -5.66, 0.44, 1.15, -4.75, -3.35, m.darkTimber, true, true, 1.2);
+    const mattress = this.addBlock(-5.64, -3.82, 0.44, 0.64, -4.7, -3.4, m.mattressRed, false, true, 1.2);
     this.addBlock(-5.58, -5.05, 0.64, 0.76, -4.55, -3.55, m.fabric, false, false, 1.0);
 
     this.interactables.push({
@@ -643,35 +672,36 @@ export class CabinWorld {
       position: new THREE.Vector3(-4.75, 0.6, -4.05)
     });
 
-    this.addBlock(-5.82, -5.2, 0.0, 0.64, -3.1, -2.48, m.furnitureWood, true, false, 1.0);
+    this.addBlock(-5.82, -5.2, 0.0, 0.64, -3.1, -2.48, m.furnitureWood, true, true, 1.0);
     this.addBlock(-5.82, -5.1, 0.0, 2.12, -1.85, -0.55, m.furnitureWood, true, true, 1.2);
 
     // Banheiro
-    this.addBlock(-0.98, -0.38, 0.76, 0.88, -4.88, -4.38, m.porcelain, true, false);
-    this.addBlock(-0.76, -0.60, 0.0, 0.76, -4.78, -4.56, m.porcelain, false, false);
+    this.addBlock(-0.98, -0.38, 0.76, 0.88, -4.88, -4.38, m.porcelain, false, true);
+    this.collision.addBox(-0.98, -0.38, 0.0, 0.88, -4.88, -4.38, 'bathroom-sink');
+    this.addBlock(-0.76, -0.60, 0.0, 0.76, -4.78, -4.56, m.porcelain, false, true);
     this.addBlock(-0.72, -0.64, 0.88, 1.04, -4.84, -4.76, m.ironMetal, false, false);
-    this.addBlock(-0.96, -0.40, 1.18, 1.88, -4.90, -4.84, m.darkTimber, false, false);
+    this.addBlock(-0.96, -0.40, 1.18, 1.88, -4.90, -4.84, m.darkTimber, true, true);
     const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.60, 0.03), m.mirrorGlass);
     mirror.position.set(-0.68, 1.53, -4.83);
     this.group.add(mirror);
 
-    this.addBlock(0.55, 1.15, 0.0, 0.42, -4.78, -4.15, m.porcelain, true, false);
+    this.addBlock(0.55, 1.15, 0.0, 0.42, -4.78, -4.15, m.porcelain, true, true);
     this.addBlock(0.57, 1.13, 0.42, 0.46, -4.56, -4.17, m.darkTimber, false, false);
-    this.addBlock(0.60, 1.10, 0.42, 0.94, -4.86, -4.56, m.porcelain, true, false);
+    this.addBlock(0.60, 1.10, 0.42, 0.94, -4.86, -4.56, m.porcelain, true, true);
 
     // Porão
-    this.addBlock(-1.3, 0.1, -2.6, -1.75, -3.35, -2.3, m.crateWood, true, false, 1.0);
-    this.addBlock(0.5, 1.65, -2.6, -0.75, -3.4, -2.75, m.darkTimber, true, false, 1.0);
+    this.addBlock(-1.3, 0.1, -2.6, -1.75, -3.35, -2.3, m.crateWood, true, true, 1.0);
+    this.addBlock(0.5, 1.65, -2.6, -0.75, -3.4, -2.75, m.darkTimber, true, true, 1.0);
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.98, 9), m.rustMetal);
     barrel.position.set(2.78, -2.11, -2.52);
     this.group.add(barrel);
     this.occluders.push(barrel);
-    this.collision.addCylinder(2.78, -2.52, 0.40, -2.6, -1.55);
-    this.addBlock(1.4, 1.66, -2.6, -0.2, 0.2, 0.46, m.darkTimber, true, false, 1.2);
+    this.collision.addCylinder(2.78, -2.52, 0.40, -2.6, -1.55, 'basement-barrel');
+    this.addBlock(1.4, 1.66, -2.6, -0.2, 0.2, 0.46, m.darkTimber, true, true, 1.2);
 
     // Sótão
-    this.addBlock(-2.6, -1.5, 3.0, 3.75, -3.8, -2.7, m.crateWood, true, false, 1.0);
-    this.addBlock(-2.4, -1.65, 3.0, 3.55, 2.1, 3.0, m.darkTimber, true, false, 1.0);
+    this.addBlock(-2.6, -1.5, 3.0, 3.75, -3.8, -2.7, m.crateWood, true, true, 1.0);
+    this.addBlock(-2.4, -1.65, 3.0, 3.55, 2.1, 3.0, m.darkTimber, true, true, 1.0);
   }
 
   // Cria o conjunto de até 5 tábuas físicas de barricada para uma janela ou porta externa
@@ -734,6 +764,34 @@ export class CabinWorld {
       });
     }
 
+    // Malha 3D de Arame Farpado esticada na frente da barricada (visivel quando reforçada com barbed_wire)
+    const wireGroup = new THREE.Group();
+    wireGroup.visible = false;
+    for (const wy of [-0.28, 0.06, 0.36]) {
+      const strand = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.008, 0.008, spanWidth * 0.96, 5),
+        this.materials.ironMetal
+      );
+      strand.rotation.z = Math.PI * 0.5;
+      strand.position.set(0, wy, 0.045);
+      wireGroup.add(strand);
+      for (let bx = -2; bx <= 2; bx++) {
+        const coil = new THREE.Mesh(
+          new THREE.TorusGeometry(0.055, 0.006, 5, 8),
+          this.materials.ironMetal
+        );
+        coil.position.set(bx * (spanWidth * 0.19), wy, 0.055);
+        coil.rotation.y = 0.45;
+        const barb = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.018, 0),
+          this.materials.rustMetal
+        );
+        barb.position.set(bx * (spanWidth * 0.19), wy + 0.05, 0.065);
+        wireGroup.add(coil, barb);
+      }
+    }
+    holder.add(wireGroup);
+
     const barricade = {
       id,
       targetType,
@@ -743,6 +801,8 @@ export class CabinWorld {
       worldPos: centerPos.clone(),
       plankVisuals: plankEntries,
       plankMeshes: allPlankMeshes,
+      wireGroup,
+      hasBarbedWire: false,
       planks: [], // { hp: 100, maxHp: 100 }
       hitShakeTimer: 0
     };
@@ -753,6 +813,10 @@ export class CabinWorld {
 
   syncBarricadeVisuals(barricade) {
     const count = barricade.planks.length;
+    if (count === 0) barricade.hasBarbedWire = false;
+    if (barricade.wireGroup) {
+      barricade.wireGroup.visible = Boolean(barricade.hasBarbedWire && count > 0);
+    }
     for (let i = 0; i < CONFIG.MAX_BARRICADE_PLANKS; i++) {
       const vis = barricade.plankVisuals[i];
       if (i < count) {
@@ -776,6 +840,13 @@ export class CabinWorld {
         if (occIdx !== -1) this.occluders.splice(occIdx, 1);
       }
     }
+
+    if (barricade.windowRef) {
+      this.syncWindowCollider(barricade.windowRef);
+    }
+    if (barricade.doorRef && barricade.doorRef.barricadeBox) {
+      barricade.doorRef.barricadeBox.active = count > 0;
+    }
   }
 
   getBarricadeSummary(barricade) {
@@ -791,8 +862,18 @@ export class CabinWorld {
       totalHp: Math.round(totalHp),
       maxPossibleHp,
       pct,
+      hasBarbedWire: Boolean(barricade.hasBarbedWire),
       needsRepair: count > 0 && totalHp < maxPossibleHp - 0.5
     };
+  }
+
+  addBarbedWire(barricade) {
+    if (!barricade || barricade.planks.length === 0) return { ok: false, reason: 'need_plank' };
+    if (barricade.hasBarbedWire) return { ok: false, reason: 'already_wired' };
+    barricade.hasBarbedWire = true;
+    barricade.hitShakeTimer = 0.16;
+    this.syncBarricadeVisuals(barricade);
+    return { ok: true, summary: this.getBarricadeSummary(barricade) };
   }
 
   addBarricadePlank(barricade) {
@@ -849,8 +930,10 @@ export class CabinWorld {
 
   damageBarricade(barricade, amount = 35) {
     if (!barricade || barricade.planks.length === 0) return { hit: false };
+    const hadWire = Boolean(barricade.hasBarbedWire);
+    const effectiveDmg = hadWire ? amount * 0.78 : amount;
     const topIdx = barricade.planks.length - 1;
-    barricade.planks[topIdx].hp -= amount;
+    barricade.planks[topIdx].hp -= effectiveDmg;
     barricade.hitShakeTimer = 0.26;
 
     let destroyedPlank = false;
@@ -862,6 +945,7 @@ export class CabinWorld {
     return {
       hit: true,
       destroyedPlank,
+      thornsDamage: hadWire ? 11 : 0,
       worldPos: barricade.worldPos.clone(),
       summary: this.getBarricadeSummary(barricade)
     };
@@ -1085,17 +1169,48 @@ export class CabinWorld {
         zOffset: win.inwardZ
       });
 
+      // Colisores fisicos da janela: folha superior fixa (sempre solida) + vao inferior (solido quando fechada ou barricada!)
+      const isZWall = Math.abs(Math.sin(win.rotY)) < 0.5;
+      const halfSpan = win.w * 0.5;
+      const wallHalf = 0.13;
+      const minX = isZWall ? win.x - halfSpan : win.x - wallHalf;
+      const maxX = isZWall ? win.x + halfSpan : win.x + wallHalf;
+      const minZ = isZWall ? win.z - wallHalf : win.z - halfSpan;
+      const maxZ = isZWall ? win.z + wallHalf : win.z + halfSpan;
+
+      const upperSashCollider = this.collision.addBox(
+        minX,
+        maxX,
+        win.y + 0.02,
+        win.y + win.h * 0.5,
+        minZ,
+        maxZ,
+        `window-upper-${win.id}`
+      );
+      const windowCollider = this.collision.addBox(
+        minX,
+        maxX,
+        win.y - win.h * 0.5,
+        win.y + win.h * 0.5,
+        minZ,
+        maxZ,
+        `window-${win.id}`
+      );
+
       const winObj = {
         ...win,
         group: frame,
         lowerSash,
         lowerGlass,
+        upperSashCollider,
+        colliderBox: windowCollider,
         isOpen: false,
         currentSlide: 0,
         targetSlide: 0,
         barricade
       };
       barricade.windowRef = winObj;
+      this.syncWindowCollider(winObj);
 
       this.windows.push(winObj);
       this.interactables.push({
@@ -1107,20 +1222,28 @@ export class CabinWorld {
     }
   }
 
+  syncWindowCollider(winObj) {
+    if (!winObj || !winObj.colliderBox) return;
+    const hasPlanks = Boolean(winObj.barricade && winObj.barricade.planks.length > 0);
+    winObj.colliderBox.active = !winObj.isOpen || hasPlanks;
+  }
+
   setWindowOpen(winObj, wantOpen) {
     if (wantOpen && winObj.barricade.planks.length > 0) {
+      this.syncWindowCollider(winObj);
       return { action: 'barricaded_blocked' };
     }
     winObj.isOpen = Boolean(wantOpen);
     winObj.targetSlide = winObj.isOpen ? winObj.h * 0.42 : 0;
 
-    // Quando aberta, o vão inferior deixa de bloquear raycasts através dele!
+    // Quando aberta, o vão inferior deixa de bloquear raycasts e passagem; quando fechada ou barricada, bloqueia 100%!
     const occIdx = this.occluders.indexOf(winObj.lowerGlass);
     if (winObj.isOpen && occIdx !== -1) {
       this.occluders.splice(occIdx, 1);
     } else if (!winObj.isOpen && occIdx === -1) {
       this.occluders.push(winObj.lowerGlass);
     }
+    this.syncWindowCollider(winObj);
     return { action: winObj.isOpen ? 'opened' : 'closed' };
   }
 
@@ -1213,7 +1336,7 @@ export class CabinWorld {
         labelEn: 'ATTIC LIGHT',
         bulbPos: [0.0, 5.25, -0.6],
         cordTopY: 5.85,
-        switchPos: [0.91, 4.18, 0.80],
+        switchPos: [0.89, 4.18, -0.45],
         switchRotY: -Math.PI * 0.5,
         color: 0xffcb80,
         intensity: 2.8,
@@ -1467,6 +1590,29 @@ export class CabinWorld {
       cfg.hingeZ + 0.08,
       'door'
     );
+    // OBB orientado real da folha da porta (sem caixa fantasma diagonal quando aberta!)
+    const obbCollider = this.collision.addOrientedBox(
+      cfg.hingeX + cfg.width * 0.5,
+      cfg.height * 0.5,
+      cfg.hingeZ,
+      cfg.width,
+      cfg.height,
+      0.13,
+      0.0002,
+      `door-leaf-${cfg.id}`
+    );
+    obbCollider.active = false;
+
+    const barricadeBox = this.collision.addBox(
+      cfg.hingeX - 0.04,
+      cfg.hingeX + cfg.width + 0.04,
+      0.0,
+      cfg.height,
+      cfg.hingeZ - 0.16,
+      cfg.hingeZ + 0.16,
+      `door-barricade-${cfg.id}`
+    );
+    barricadeBox.active = false;
 
     const doorObj = {
       ...cfg,
@@ -1474,6 +1620,8 @@ export class CabinWorld {
       panel,
       bolt,
       colliderBox,
+      obbCollider,
+      barricadeBox,
       barricade: null,
       interactable: null,
       isOpen: false,
@@ -1520,16 +1668,31 @@ export class CabinWorld {
   }
 
   updateDoorCollider(door) {
-    const cos = Math.cos(door.currentAngle);
-    const sin = Math.sin(door.currentAngle);
-    const tipX = door.hingeX + cos * door.width;
-    const tipZ = door.hingeZ - sin * door.width;
-    const pad = 0.07;
+    const angle = door.currentAngle;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const closedEnough = Math.abs(sin) < 0.09 && cos > 0.9;
 
-    door.colliderBox.minX = Math.min(door.hingeX, tipX) - pad;
-    door.colliderBox.maxX = Math.max(door.hingeX, tipX) + pad;
-    door.colliderBox.minZ = Math.min(door.hingeZ, tipZ) - pad;
-    door.colliderBox.maxZ = Math.max(door.hingeZ, tipZ) + pad;
+    if (door.barricadeBox) {
+      door.barricadeBox.active = Boolean(door.barricade && door.barricade.planks.length > 0);
+    }
+
+    if (closedEnough) {
+      door.colliderBox.active = true;
+      door.colliderBox.minX = door.hingeX - 0.04;
+      door.colliderBox.maxX = door.hingeX + door.width + 0.04;
+      door.colliderBox.minZ = door.hingeZ - 0.08;
+      door.colliderBox.maxZ = door.hingeZ + 0.08;
+      if (door.obbCollider) door.obbCollider.active = false;
+    } else if (door.obbCollider) {
+      door.colliderBox.active = false;
+      door.obbCollider.active = true;
+      door.obbCollider.cx = door.hingeX + cos * (door.width * 0.5);
+      door.obbCollider.cz = door.hingeZ - sin * (door.width * 0.5);
+      door.obbCollider.rotY = angle;
+      door.obbCollider.cos = cos;
+      door.obbCollider.sin = sin;
+    }
   }
 
   getLocationTag(pos) {
@@ -1598,6 +1761,7 @@ export class CabinWorld {
         breached: barr.planks.length === 0 && entry.isPassable(),
         hitBarricade: true,
         destroyedPlank: Boolean(res.destroyedPlank),
+        thornsDamage: res.thornsDamage || 0,
         worldPos: barr.worldPos
       };
     }
@@ -1757,6 +1921,36 @@ export class CabinWorld {
         ready ? (Math.sin(this.timeAcc * 6) > 0 ? 0x72ff68 : 0x3ea838) : 0xd99b38
       );
     }
+
+    if (this.survivorNpc) {
+      const npc = this.survivorNpc;
+      const breath = Math.sin(this.timeAcc * 2.1);
+      const kick = npc.muzzleTimer > 0 ? (npc.muzzleTimer / 0.09) : 0;
+      npc.torso.position.y = 0.42 + breath * 0.009;
+      npc.torso.rotation.x = -0.14 - kick * 0.09;
+      npc.head.rotation.y = Math.sin(this.timeAcc * 0.68) * 0.24;
+      npc.head.rotation.x = Math.sin(this.timeAcc * 1.15) * 0.045 - kick * 0.05;
+      if (npc.rifleGroup) {
+        npc.rifleGroup.position.z = 0.28 - kick * 0.055;
+        npc.rifleGroup.rotation.x = Math.sin(this.timeAcc * 1.35) * 0.015 - kick * 0.08;
+      }
+      if (npc.muzzleTimer > 0) {
+        npc.muzzleTimer = Math.max(0, npc.muzzleTimer - dt);
+        const on = npc.muzzleTimer > 0;
+        npc.muzzleLight.intensity = on ? 3.4 : 0;
+        if (npc.muzzleFlashMesh) npc.muzzleFlashMesh.visible = on;
+      } else if (npc.muzzleFlashMesh) {
+        npc.muzzleFlashMesh.visible = false;
+      }
+    }
+
+    if (this.storyFragments.length > 0) {
+      const pulse = 0.34 + 0.22 * (0.5 + 0.5 * Math.sin(this.timeAcc * 3.4));
+      for (const sf of this.storyFragments) {
+        if (sf.sheetMat) sf.sheetMat.emissiveIntensity = pulse;
+        if (sf.glintLight) sf.glintLight.intensity = 0.35 + pulse * 0.55;
+      }
+    }
   }
 
   buildGeneratorRadioAndNotes() {
@@ -1791,6 +1985,7 @@ export class CabinWorld {
       genRoot.add(post);
     }
     genRoot.add(baseSlab, engineBlock, fuelTank, fuelCap, exhaust, statusLed);
+    this.occluders.push(baseSlab, engineBlock, fuelTank);
     this.collision.addCenteredBox(6.55, 0.22, 2.35, 1.05, 0.85, 0.74, 'cabin-generator');
 
     // Holofotes externos ligados ao gerador (iluminam a frente e os fundos da cabana)
@@ -1856,6 +2051,505 @@ export class CabinWorld {
     // 3. DIARIOS INTERNOS DA CABANA E PORAO
     this.createLoreNoteMesh('note_cabin', -1.66, 0.806, 1.54, -0.28);
     this.createLoreNoteMesh('note_basement', -0.82, -1.744, -2.52, 0.42);
+
+    // 4. NPC SOBREVIVENTE INTERATIVO — SARGENTO ELIAS (VIGIA FERIDO NO SOTAO JUNTO A JANELA FRONTAL)
+    this.buildSurvivorNPC();
+  }
+
+  buildSurvivorNPC() {
+    const npcRoot = new THREE.Group();
+    npcRoot.position.set(-1.08, 3.0, 3.45);
+    npcRoot.rotation.y = 0.25;
+    this.group.add(npcRoot);
+
+    const jacketMat = new THREE.MeshStandardMaterial({
+      map: this.textures.fabricDirty || null,
+      color: 0x485c3b,
+      roughness: 0.86,
+      flatShading: true
+    });
+    const vestMat = new THREE.MeshStandardMaterial({
+      map: this.textures.fabricDirty || null,
+      color: 0x2a3325,
+      roughness: 0.88,
+      flatShading: true
+    });
+    const pantsMat = new THREE.MeshStandardMaterial({
+      map: this.textures.fabricDirty || null,
+      color: 0x323b43,
+      roughness: 0.9,
+      flatShading: true
+    });
+    const bootMat = new THREE.MeshStandardMaterial({
+      color: 0x1c1917,
+      roughness: 0.78,
+      flatShading: true
+    });
+    const leatherMat = new THREE.MeshStandardMaterial({
+      color: 0x3d281a,
+      roughness: 0.75,
+      flatShading: true
+    });
+    const skinMat = new THREE.MeshStandardMaterial({
+      color: 0xc59a7a,
+      roughness: 0.8,
+      flatShading: true
+    });
+    const beardMat = new THREE.MeshStandardMaterial({
+      color: 0x342a24,
+      roughness: 0.92,
+      flatShading: true
+    });
+    const bandageMat = new THREE.MeshStandardMaterial({
+      color: 0xe6e1d3,
+      roughness: 0.9,
+      flatShading: true
+    });
+    const bloodGauzeMat = new THREE.MeshStandardMaterial({
+      color: 0x7c1c18,
+      roughness: 0.85,
+      flatShading: true
+    });
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0xc9a347,
+      metalness: 0.65,
+      roughness: 0.35,
+      flatShading: true
+    });
+
+    // Caixote militar de apoio + lona enrolada + caixote lateral (onde surgira o Caderno Rasgado!)
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.54, 0.44), this.materials.furnitureWood);
+    crate.position.set(0, 0.27, -0.27);
+    const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.56, 8), vestMat);
+    bedroll.rotation.z = Math.PI * 0.5;
+    bedroll.position.set(0, 0.58, -0.30);
+
+    const sideCrate = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.26, 0.34), this.materials.darkTimber);
+    sideCrate.position.set(0.48, 0.13, 0.10);
+    sideCrate.rotation.y = -0.18;
+
+    // Capsulas .308 deflagradas espalhadas no assoalho junto ao vigia
+    for (const [cx, cz, cr] of [[-0.28, 0.46, 0.4], [-0.34, 0.54, 1.2], [0.28, 0.58, -0.6]]) {
+      const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.042, 6), brassMat);
+      shell.rotation.set(Math.PI * 0.5, cr, 0);
+      shell.position.set(cx, 0.012, cz);
+      npcRoot.add(shell);
+    }
+
+    // Pelve e cinto tatico com coldre e cantil
+    const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.16, 0.23), pantsMat);
+    pelvis.position.set(0, 0.15, 0.05);
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.055, 0.25), leatherMat);
+    belt.position.set(0, 0.21, 0.05);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.045, 0.02), brassMat);
+    buckle.position.set(0, 0.21, 0.18);
+    const canteen = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 7), vestMat);
+    canteen.position.set(-0.20, 0.18, 0.06);
+    npcRoot.add(pelvis, belt, buckle, canteen);
+
+    // Tronco articulado com jaqueta florestal, colete porta-carregadores, gola e radio de ombro
+    const torso = new THREE.Group();
+    torso.position.set(0, 0.42, 0.01);
+    torso.rotation.x = -0.14;
+
+    const chestCore = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 0.23), jacketMat);
+    const collarL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.16), vestMat);
+    collarL.position.set(-0.10, 0.21, 0.04);
+    collarL.rotation.z = 0.25;
+    const collarR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.16), vestMat);
+    collarR.position.set(0.10, 0.21, 0.04);
+    collarR.rotation.z = -0.25;
+
+    const plateVest = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.30, 0.255), vestMat);
+    plateVest.position.set(0, -0.02, 0.005);
+    for (const px of [-0.10, 0, 0.10]) {
+      const magPouch = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.12, 0.045), leatherMat);
+      magPouch.position.set(px, -0.06, 0.145);
+      torso.add(magPouch);
+    }
+    const shoulderRadio = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.095, 0.038), this.materials.ironMetal);
+    shoulderRadio.position.set(-0.14, 0.14, 0.13);
+    const radioWhip = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.005, 0.18, 5), this.materials.ironMetal);
+    radioWhip.position.set(-0.155, 0.25, 0.13);
+    const rangerBadge = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), brassMat);
+    rangerBadge.position.set(0.11, 0.11, 0.135);
+    torso.add(chestCore, collarL, collarR, plateVest, shoulderRadio, radioWhip, rangerBadge);
+
+    // Cabeca esculpida low-poly PS2: cranio, maxilar/barba, nariz, olhos, bandagem na tempora e boina militar
+    const head = new THREE.Group();
+    head.position.set(0, 0.72, 0.04);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.068, 0.09, 7), skinMat);
+    neck.position.set(0, -0.06, -0.01);
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.21, 0.21), skinMat);
+    skull.position.set(0, 0.05, 0);
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.185, 0.095, 0.195), beardMat);
+    jaw.position.set(0, -0.02, 0.015);
+    const mustache = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.028, 0.04), beardMat);
+    mustache.position.set(0, 0.015, 0.105);
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.052, 0.045), skinMat);
+    nose.position.set(0, 0.052, 0.115);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.026, 0.035), beardMat);
+    brow.position.set(0, 0.092, 0.102);
+
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1b1f22 });
+    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.020, 0.015), eyeMat);
+    eyeL.position.set(-0.048, 0.068, 0.106);
+    const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.020, 0.015), eyeMat);
+    eyeR.position.set(0.048, 0.068, 0.106);
+
+    const headBandage = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.042, 8), bandageMat);
+    headBandage.position.set(0, 0.105, 0.002);
+    headBandage.rotation.z = -0.10;
+
+    // Boina militar inclinada com insignia dourada
+    const beretRim = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.114, 0.03, 9), vestMat);
+    beretRim.position.set(0, 0.145, 0);
+    const beretCrown = new THREE.Mesh(new THREE.SphereGeometry(0.128, 8, 6), jacketMat);
+    beretCrown.scale.set(1.08, 0.46, 1.04);
+    beretCrown.position.set(0.018, 0.168, -0.005);
+    beretCrown.rotation.z = -0.22;
+    const beretBadge = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.036, 0.015), brassMat);
+    beretBadge.position.set(-0.045, 0.162, 0.112);
+
+    head.add(
+      neck,
+      skull,
+      jaw,
+      mustache,
+      nose,
+      brow,
+      eyeL,
+      eyeR,
+      headBandage,
+      beretRim,
+      beretCrown,
+      beretBadge
+    );
+
+    // Perna esquerda flexionada apoiando a bota no assoalho
+    const leftLeg = new THREE.Group();
+    leftLeg.position.set(-0.11, 0.13, 0.12);
+    const lThigh = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.125, 0.34), pantsMat);
+    lThigh.position.set(-0.02, 0.03, 0.14);
+    lThigh.rotation.x = -0.24;
+    const lShin = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.30, 0.115), pantsMat);
+    lShin.position.set(-0.03, -0.02, 0.31);
+    lShin.rotation.x = 0.35;
+    const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.10, 0.21), bootMat);
+    lBoot.position.set(-0.03, -0.08, 0.40);
+    leftLeg.add(lThigh, lShin, lBoot);
+
+    // Perna direita ferida esticada com tala de madeira, torniquete e atadura ensanguentada
+    const rightLeg = new THREE.Group();
+    rightLeg.position.set(0.12, 0.11, 0.12);
+    rightLeg.rotation.y = -0.14;
+    const rThigh = new THREE.Mesh(new THREE.BoxGeometry(0.128, 0.125, 0.34), pantsMat);
+    rThigh.position.set(0, 0, 0.14);
+    const rShin = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.115, 0.32), pantsMat);
+    rShin.position.set(0, -0.02, 0.44);
+    const legBandage = new THREE.Mesh(new THREE.BoxGeometry(0.138, 0.136, 0.20), bandageMat);
+    legBandage.position.set(0, -0.015, 0.39);
+    const bloodSpot = new THREE.Mesh(new THREE.BoxGeometry(0.142, 0.08, 0.09), bloodGauzeMat);
+    bloodSpot.position.set(0.004, 0.01, 0.40);
+    const splintOut = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.045, 0.36), this.materials.furnitureWood);
+    splintOut.position.set(0.075, -0.015, 0.38);
+    const splintIn = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.045, 0.36), this.materials.furnitureWood);
+    splintIn.position.set(-0.075, -0.015, 0.38);
+    const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.15, 0.11), bootMat);
+    rBoot.position.set(0, 0.01, 0.63);
+    rightLeg.add(rThigh, rShin, legBandage, bloodSpot, splintOut, splintIn, rBoot);
+
+    // Bracos articulados (ombro -> antebraco -> luva tatica segurando o rifle)
+    const leftArm = new THREE.Group();
+    leftArm.position.set(-0.22, 0.52, 0.04);
+    const lUpper = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.25, 0.105), jacketMat);
+    lUpper.position.set(0.02, -0.09, 0.08);
+    lUpper.rotation.set(0.82, 0, -0.22);
+    const lFore = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.24, 0.092), jacketMat);
+    lFore.position.set(0.12, -0.17, 0.26);
+    lFore.rotation.set(1.28, 0.35, -0.35);
+    const lGlove = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.095), leatherMat);
+    lGlove.position.set(0.18, -0.19, 0.38);
+    leftArm.add(lUpper, lFore, lGlove);
+
+    const rightArm = new THREE.Group();
+    rightArm.position.set(0.22, 0.52, 0.04);
+    const rUpper = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.25, 0.105), jacketMat);
+    rUpper.position.set(-0.02, -0.10, 0.06);
+    rUpper.rotation.set(0.62, 0, 0.18);
+    const rFore = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.23, 0.092), jacketMat);
+    rFore.position.set(-0.08, -0.19, 0.19);
+    rFore.rotation.set(1.15, -0.22, 0.28);
+    const rGlove = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.095), leatherMat);
+    rGlove.position.set(-0.11, -0.21, 0.28);
+    rightArm.add(rUpper, rFore, rGlove);
+
+    // Rifle de precisao .308 com coronha de madeira, ferrolho, luneta tatica, bipe e trava-chamas
+    const rifleGroup = new THREE.Group();
+    rifleGroup.position.set(0.05, 0.31, 0.28);
+    rifleGroup.rotation.y = -0.32;
+
+    const rifleStock = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.095, 0.58), this.materials.furnitureWood);
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.072, 0.26), this.materials.ironMetal);
+    receiver.position.set(0, 0.032, 0.14);
+    const magBox = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.10, 0.085), vestMat);
+    magBox.position.set(0, -0.055, 0.14);
+    const rifleBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.017, 0.56, 7), this.materials.ironMetal);
+    rifleBarrel.rotation.x = Math.PI * 0.5;
+    rifleBarrel.position.set(0, 0.042, 0.52);
+    const scopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.020, 0.26, 8), this.materials.darkTimber);
+    scopeTube.rotation.x = Math.PI * 0.5;
+    scopeTube.position.set(0, 0.088, 0.15);
+    const scopeLens = new THREE.Mesh(
+      new THREE.CircleGeometry(0.019, 8),
+      new THREE.MeshBasicMaterial({ color: 0x56d896 })
+    );
+    scopeLens.position.set(0, 0.088, 0.282);
+    const muzzleFlashMesh = new THREE.Mesh(
+      new THREE.ConeGeometry(0.075, 0.22, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffd269, transparent: true, opacity: 0.9 })
+    );
+    muzzleFlashMesh.rotation.x = Math.PI * 0.5;
+    muzzleFlashMesh.position.set(0, 0.042, 0.88);
+    muzzleFlashMesh.visible = false;
+    rifleGroup.add(rifleStock, receiver, magBox, rifleBarrel, scopeTube, scopeLens, muzzleFlashMesh);
+
+    // Lampiao fisico no assoalho ao lado esquerdo
+    const lanternBase = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.078, 0.05, 7), this.materials.rustMetal);
+    lanternBase.position.set(-0.38, 0.025, 0.16);
+    const lanternGlass = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.052, 0.052, 0.12, 7),
+      new THREE.MeshBasicMaterial({ color: 0xffcf78 })
+    );
+    lanternGlass.position.set(-0.38, 0.10, 0.16);
+    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.05, 7), this.materials.rustMetal);
+    lanternCap.position.set(-0.38, 0.18, 0.16);
+
+    const lantern = new THREE.PointLight(0xffbe6b, 0.85, 4.8, 1.8);
+    lantern.position.set(-0.38, 0.32, 0.16);
+    const muzzleLight = new THREE.PointLight(0xffb84a, 0, 12, 1.6);
+    muzzleLight.position.set(0, 1.25, 1.45);
+
+    npcRoot.add(
+      crate,
+      bedroll,
+      sideCrate,
+      torso,
+      head,
+      leftLeg,
+      rightLeg,
+      leftArm,
+      rightArm,
+      rifleGroup,
+      lanternBase,
+      lanternGlass,
+      lanternCap,
+      lantern,
+      muzzleLight
+    );
+    this.collision.addCenteredBox(-1.08, 3.35, 3.35, 0.72, 0.9, 0.78, 'attic-npc-elias');
+
+    this.survivorNpc = {
+      namePt: 'SARGENTO ELIAS (VIGIA)',
+      nameEn: 'SGT. ELIAS (LOOKOUT)',
+      root: npcRoot,
+      torso,
+      head,
+      rifleGroup,
+      muzzleFlashMesh,
+      sideCrate,
+      muzzleLight,
+      muzzleTimer: 0,
+      overwatchCooldown: 7.0,
+      lastGiftDay: 0,
+      tradesDone: 0,
+      bookSpawned: false,
+      worldPos: new THREE.Vector3(-1.08, 3.55, 3.45),
+      snipeOrigin: new THREE.Vector3(0, 4.25, 5.15)
+    };
+
+    this.interactables.push({
+      type: 'npc',
+      npc: this.survivorNpc,
+      meshes: [crate, chestCore, plateVest, skull, jaw, lThigh, rThigh, legBandage, rifleStock]
+    });
+  }
+
+  // Spawna fisicamente o Caderno de Campo com paginas rasgadas ao lado do Sargento Elias apos alguns minutos de jogo!
+  spawnEliasTornBook() {
+    if (this.eliasBookObj) return this.eliasBookObj;
+
+    const bookGroup = new THREE.Group();
+    // Posicionado exatamente sobre o caixote lateral ao lado direito de Elias no sotao
+    bookGroup.position.set(-0.62, 3.268, 3.66);
+    bookGroup.rotation.y = 0.08;
+    this.group.add(bookGroup);
+
+    const leatherMat = new THREE.MeshStandardMaterial({
+      color: 0x4a2c1d,
+      roughness: 0.85,
+      flatShading: true
+    });
+    const paperMat = new THREE.MeshStandardMaterial({
+      color: 0xe3d5b2,
+      emissive: 0x5c4318,
+      emissiveIntensity: 0.45,
+      roughness: 0.9,
+      flatShading: true
+    });
+    const bloodCornerMat = new THREE.MeshStandardMaterial({
+      color: 0x6e1915,
+      roughness: 0.88,
+      flatShading: true
+    });
+    const inkMat = new THREE.MeshBasicMaterial({ color: 0x2f231a });
+
+    const coverLeft = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.014, 0.22), leatherMat);
+    coverLeft.position.set(-0.075, 0.008, 0);
+    coverLeft.rotation.z = 0.06;
+
+    const coverRight = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.014, 0.22), leatherMat);
+    coverRight.position.set(0.075, 0.008, 0);
+    coverRight.rotation.z = -0.06;
+
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.022, 0.225), leatherMat);
+    spine.position.set(0, 0.008, 0);
+
+    // Pagina esquerda preservada + pagina direita rasgada ao meio em diagonal + lasca solta
+    const pageLeft = new THREE.Mesh(new THREE.BoxGeometry(0.132, 0.012, 0.195), paperMat);
+    pageLeft.position.set(-0.072, 0.017, 0);
+    pageLeft.rotation.z = 0.06;
+
+    const pageRightTorn = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.011, 0.105), paperMat);
+    pageRightTorn.position.set(0.062, 0.017, -0.038);
+    pageRightTorn.rotation.set(0, 0.18, -0.06);
+
+    const bloodStain = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.013, 0.052), bloodCornerMat);
+    bloodStain.position.set(-0.10, 0.019, 0.062);
+
+    const looseScrap = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.006, 0.085), paperMat);
+    looseScrap.position.set(0.15, 0.005, 0.09);
+    looseScrap.rotation.y = -0.42;
+
+    for (const [lx, lz, lw] of [[-0.072, -0.05, 0.10], [-0.072, -0.01, 0.11], [-0.072, 0.03, 0.08], [0.058, -0.05, 0.08]]) {
+      const ln = new THREE.Mesh(new THREE.BoxGeometry(lw, 0.014, 0.01), inkMat);
+      ln.position.set(lx, 0.019, lz);
+      bookGroup.add(ln);
+    }
+
+    const glintLight = new THREE.PointLight(0xffcb6b, 0.65, 2.6, 1.8);
+    glintLight.position.set(0, 0.20, 0);
+
+    const hitPad = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.24, 0.40),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitPad.position.y = 0.06;
+
+    bookGroup.add(
+      coverLeft,
+      coverRight,
+      spine,
+      pageLeft,
+      pageRightTorn,
+      bloodStain,
+      looseScrap,
+      glintLight,
+      hitPad
+    );
+
+    const fragObj = {
+      id: 'frag_elias_book',
+      isBook: true,
+      group: bookGroup,
+      sheetMat: paperMat,
+      glintLight
+    };
+    this.eliasBookObj = fragObj;
+    this.storyFragments.push(fragObj);
+    if (this.survivorNpc) this.survivorNpc.bookSpawned = true;
+
+    this.interactables.push({
+      type: 'story_fragment',
+      fragmentId: 'frag_elias_book',
+      isBook: true,
+      fragObj,
+      meshes: [coverLeft, coverRight, pageLeft, pageRightTorn, looseScrap, hitPad]
+    });
+    return fragObj;
+  }
+
+  createStoryFragmentMesh(fragmentId, x, y, z, rotY = 0, charred = false) {
+    const existing = this.storyFragments.find((f) => f.id === fragmentId);
+    if (existing) return existing;
+
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+    group.rotation.y = rotY;
+    this.group.add(group);
+
+    const paperMat = new THREE.MeshStandardMaterial({
+      color: charred ? 0xc4b08e : 0xe4d5b4,
+      emissive: charred ? 0x5c2c12 : 0x4f3b16,
+      emissiveIntensity: 0.42,
+      roughness: 0.92,
+      flatShading: true
+    });
+    const edgeMat = new THREE.MeshStandardMaterial({
+      color: charred ? 0x261812 : 0x7a231c,
+      roughness: 0.94,
+      flatShading: true
+    });
+    const inkMat = new THREE.MeshBasicMaterial({ color: 0x332419 });
+
+    // Folha visivelmente rasgada em formato irregular (duas metades assimetricas + borda queimada/manchada)
+    const upperHalf = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.008, 0.14), paperMat);
+    upperHalf.position.set(0, 0.005, -0.03);
+    const jagCorner = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.008, 0.09), paperMat);
+    jagCorner.position.set(-0.025, 0.005, 0.055);
+    jagCorner.rotation.y = 0.24;
+    const stainStrip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.009, 0.024), edgeMat);
+    stainStrip.position.set(0, 0.006, 0.035);
+    stainStrip.rotation.y = -0.14;
+
+    const ln1 = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.01, 0.012), inkMat);
+    ln1.position.set(0, 0.006, -0.065);
+    const ln2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.01, 0.012), inkMat);
+    ln2.position.set(0, 0.006, -0.025);
+
+    const glintLight = new THREE.PointLight(0xffc966, 0.45, 2.2, 1.9);
+    glintLight.position.set(0, 0.18, 0);
+
+    const hitPad = new THREE.Mesh(
+      new THREE.BoxGeometry(0.38, 0.20, 0.38),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    group.add(upperHalf, jagCorner, stainStrip, ln1, ln2, glintLight, hitPad);
+
+    const fragObj = { id: fragmentId, isBook: false, group, sheetMat: paperMat, glintLight };
+    this.storyFragments.push(fragObj);
+    this.interactables.push({
+      type: 'story_fragment',
+      fragmentId,
+      isBook: false,
+      fragObj,
+      meshes: [upperHalf, jagCorner, hitPad]
+    });
+    return fragObj;
+  }
+
+  spawnBasementStoryFragment() {
+    if (this.basementFragmentObj) return this.basementFragmentObj;
+    this.basementFragmentObj = this.createStoryFragmentMesh(
+      'frag_basement_ledger',
+      -1.48,
+      -1.742,
+      -2.06,
+      -0.35,
+      false
+    );
+    return this.basementFragmentObj;
   }
 
   createLoreNoteMesh(noteId, x, y, z, rotY = 0) {
@@ -1906,6 +2600,17 @@ export class CabinWorld {
     for (const [id, x, z, rot] of spots) {
       const y = environment.getTerrainHeight(x, z) + 0.04;
       this.createLoreNoteMesh(id, x, y, z, rot);
+    }
+
+    // Fragmentos fisicos rasgados do Quebra-Cabeca da Historia nos POIs da floresta
+    const puzzleSpots = [
+      ['frag_car_clipboard', 21.7, 20.3, -0.35, false],
+      ['frag_camp_burned', -24.6, -19.5, 0.52, true],
+      ['frag_airdrop_manifest', 23.5, -24.1, -0.28, false]
+    ];
+    for (const [fragId, x, z, rot, charred] of puzzleSpots) {
+      const y = environment.getTerrainHeight(x, z) + 0.045;
+      this.createStoryFragmentMesh(fragId, x, y, z, rot, charred);
     }
   }
 }

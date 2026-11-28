@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { applyBoxWorldUVs } from './utils.js';
+import { applyBoxWorldUVs } from './utils.js?v=1.4.3';
 
 export const RARITY_TIERS = {
   COMMON: {
@@ -518,6 +518,18 @@ export const ITEMS = {
     weight: 2.0,
     maxStack: 2,
     equippable: true
+  },
+  barbed_wire: {
+    id: 'barbed_wire',
+    namePt: 'Rolo de Arame Farpado',
+    nameEn: 'Barbed Wire Coil',
+    descPt: 'Reforça janelas e portas barricadas ([B] ou [E]): fere e desacelera zumbis que tentam quebrar as tábuas!',
+    descEn: 'Reinforces barricaded doors/windows ([B] or [E]): damages and slows zombies attacking planks!',
+    category: 'material',
+    rarity: 'UNCOMMON',
+    weight: 1.5,
+    maxStack: 4,
+    equippable: true
   }
 };
 
@@ -683,6 +695,12 @@ export function getSharedItemMaterials(textures) {
       roughness: 0.9,
       flatShading: true
     }),
+    gloveFabric: new THREE.MeshStandardMaterial({
+      color: 0x23272a,
+      roughness: 0.72,
+      metalness: 0.18,
+      flatShading: true
+    }),
     skinTone: new THREE.MeshStandardMaterial({
       color: 0xc69874,
       roughness: 0.78,
@@ -708,7 +726,7 @@ export function createFirstPersonHandMesh(textures) {
   // Punho da luva tatica escura
   const glovePalm = new THREE.Mesh(
     new THREE.BoxGeometry(0.064, 0.068, 0.078),
-    m.polymerDark
+    m.gloveFabric
   );
   glovePalm.position.set(0.008, -0.028, 0.032);
 
@@ -731,6 +749,17 @@ export function createFirstPersonHandMesh(textures) {
   return handGroup;
 }
 
+export function applyOperativeSkinToHands(textures, skinDef) {
+  if (!skinDef) return;
+  const m = getSharedItemMaterials(textures);
+  if (m.sleeveFabric && skinDef.sleeveHex !== undefined) {
+    m.sleeveFabric.color.setHex(skinDef.sleeveHex);
+  }
+  if (m.gloveFabric && skinDef.gloveHex !== undefined) {
+    m.gloveFabric.color.setHex(skinDef.gloveHex);
+  }
+}
+
 // Mao esquerda low-poly PS2 para animacoes bimanuais (enfaixar braco, abrir tampa, bombear Cal. 12, recarregar, machado)
 export function createLeftHandMesh(textures) {
   const m = getSharedItemMaterials(textures);
@@ -745,7 +774,7 @@ export function createLeftHandMesh(textures) {
 
   const glovePalm = new THREE.Mesh(
     new THREE.BoxGeometry(0.064, 0.068, 0.078),
-    m.polymerDark
+    m.gloveFabric
   );
   glovePalm.position.set(-0.008, -0.024, 0.032);
 
@@ -1868,6 +1897,23 @@ export function createItemMesh3D(itemId, textures) {
       break;
     }
 
+    case 'barbed_wire': {
+      // ROLO TRIPLO DE ARAME FARPADO DE ACO COM FARPAS PONTIAGUDAS
+      for (const [oz, rotX] of [[-0.028, 0.16], [0, -0.10], [0.028, 0.22]]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.008, 6, 14), m.steel);
+        ring.position.z = oz;
+        ring.rotation.x = rotX;
+        group.add(ring);
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const barb = new THREE.Mesh(new THREE.OctahedronGeometry(0.016, 0), m.chromeSteel);
+        barb.position.set(Math.cos(a) * 0.105, Math.sin(a) * 0.105, (i % 2 === 0 ? -1 : 1) * 0.014);
+        group.add(barb);
+      }
+      break;
+    }
+
     default: {
       const fallback = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), m.wood);
       group.add(fallback);
@@ -2142,6 +2188,14 @@ export function generateItemIcons() {
         px(11, 5, 10, 3, '#c2362d');
         px(7, 9, 4, 4, '#dfb144');
         px(11, 13, 10, 10, '#87221c');
+        break;
+      case 'barbed_wire':
+        px(6, 7, 20, 18, '#5a636b');
+        px(9, 10, 14, 12, '#1d2226');
+        px(5, 11, 3, 3, '#e2ebf0');
+        px(24, 11, 3, 3, '#e2ebf0');
+        px(14, 5, 4, 3, '#e2ebf0');
+        px(14, 24, 4, 3, '#e2ebf0');
         break;
       default:
         px(8, 8, 16, 16, '#999');

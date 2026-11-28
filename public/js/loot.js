@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ITEMS, RARITY_TIERS, createItemMesh3D } from './items.js';
-import { applyBoxWorldUVs } from './utils.js';
+import { ITEMS, RARITY_TIERS, createItemMesh3D } from './items.js?v=1.4.3';
+import { applyBoxWorldUVs } from './utils.js?v=1.4.3';
 
 const LOOT_POOLS = {
   cabin_living: [
@@ -35,15 +35,16 @@ const LOOT_POOLS = {
     { itemId: 'adrenaline', min: 1, max: 1, weight: 10 }
   ],
   cabin_basement: [
-    { itemId: 'plank', min: 2, max: 4, weight: 22 },
-    { itemId: 'nails', min: 6, max: 12, weight: 18 },
-    { itemId: 'bear_trap', min: 1, max: 2, weight: 14 },
-    { itemId: 'spike_trap', min: 1, max: 2, weight: 12 },
+    { itemId: 'plank', min: 2, max: 4, weight: 20 },
+    { itemId: 'nails', min: 6, max: 12, weight: 16 },
+    { itemId: 'barbed_wire', min: 1, max: 2, weight: 14 },
+    { itemId: 'bear_trap', min: 1, max: 2, weight: 12 },
+    { itemId: 'spike_trap', min: 1, max: 2, weight: 10 },
     { itemId: 'fuel_can', min: 1, max: 1, weight: 12 },
-    { itemId: 'nail_bat', min: 1, max: 1, weight: 8 },
-    { itemId: 'crowbar', min: 1, max: 1, weight: 8 },
-    { itemId: 'heavy_battery', min: 1, max: 1, weight: 4 },
-    { itemId: 'fire_axe', min: 1, max: 1, weight: 4 }
+    { itemId: 'nail_bat', min: 1, max: 1, weight: 6 },
+    { itemId: 'crowbar', min: 1, max: 1, weight: 6 },
+    { itemId: 'heavy_battery', min: 1, max: 1, weight: 2 },
+    { itemId: 'fire_axe', min: 1, max: 1, weight: 2 }
   ],
   cabin_attic: [
     { itemId: 'plank', min: 2, max: 3, weight: 14 },
@@ -90,6 +91,7 @@ export class LootManager {
     this.nextPickupId = 1;
     this.containers = [];
     this.interactables = [];
+    this.occluders = [];
     this.splinters = [];
     this.supplyDrops = [];
     this.timeAcc = 0;
@@ -159,6 +161,8 @@ export class LootManager {
         return 0.024;
       case 'fuel_can':
         return 0.125;
+      case 'barbed_wire':
+        return 0.105;
       case 'molotov':
         return 0.10;
       case 'frag_grenade':
@@ -178,6 +182,7 @@ export class LootManager {
   }
 
   spawnPickup({
+    uid: customUid = null,
     itemId,
     count = 1,
     durability = null,
@@ -188,6 +193,9 @@ export class LootManager {
     rotY = null,
     layFlat = true
   }) {
+    if (customUid && this.pickups.some((p) => p.uid === customUid)) {
+      return this.pickups.find((p) => p.uid === customUid);
+    }
     const def = ITEMS[itemId];
     if (!def) return null;
     const rarity = RARITY_TIERS[def.rarity] || RARITY_TIERS.COMMON;
@@ -243,12 +251,16 @@ export class LootManager {
     this.group.add(root);
 
     const pickupObj = {
-      uid: `loot_${this.nextPickupId++}`,
+      uid: customUid || `loot_${this.nextPickupId++}`,
       itemId,
       count,
       durability: durability !== null ? durability : def.maxDurability || null,
       loadedAmmo:
         loadedAmmo !== null ? loadedAmmo : def.type === 'ranged' ? def.magSize : undefined,
+      x,
+      y,
+      z,
+      rotY,
       root,
       ringMat,
       interactable: null
@@ -305,6 +317,19 @@ export class LootManager {
 
     cGroup.add(body, lidPivot, latch);
     this.group.add(cGroup);
+    this.occluders.push(body, lid);
+    if (this.collision) {
+      this.collision.addOrientedBox(
+        x,
+        y + (h + 0.08) * 0.5,
+        z,
+        w + 0.04,
+        Math.max(0.44, h + 0.08),
+        d + 0.04,
+        rotY,
+        `container-${id}`
+      );
+    }
 
     const itemsInside = [];
     for (let i = 0; i < rolls; i++) {
@@ -400,7 +425,8 @@ export class LootManager {
     // Porao: armas brancas detalhadas (Pe de Cabra + Machado de Incendio) + Galao de Gasolina + bateria industrial
     this.spawnPickup({ itemId: 'crowbar', count: 1, x: -0.55, y: -1.75, z: -2.75, rotY: 0.4 });
     this.spawnPickup({ itemId: 'fire_axe', count: 1, x: 1.15, y: -2.60, z: 1.85, rotY: -0.55 });
-    this.spawnPickup({ itemId: 'fuel_can', count: 1, x: -2.85, y: -2.60, z: -2.15, rotY: 0.3, layFlat: false });
+    this.spawnPickup({ itemId: 'fuel_can', count: 1, x: 0.18, y: -2.60, z: 1.92, rotY: 0.3, layFlat: false });
+    this.spawnPickup({ itemId: 'barbed_wire', count: 2, x: -0.72, y: -2.60, z: 1.42, rotY: 0.25, layFlat: false });
     this.spawnPickup({ itemId: 'nail_bat', count: 1, x: 3.15, y: 0.0, z: 4.15, rotY: -0.35 });
     this.spawnPickup({ itemId: 'molotov', count: 2, x: 4.95, y: 0.93, z: -0.55, layFlat: false });
     this.spawnPickup({ itemId: 'frag_grenade', count: 2, x: -2.55, y: 3.75, z: -3.10, layFlat: false });
@@ -579,6 +605,7 @@ export class LootManager {
         if (sd.currentY <= sd.groundY + 0.01) {
           sd.landed = true;
           sd.chuteGroup.visible = false;
+          if (sd.colliderBox) sd.colliderBox.active = true;
           if (sd.onLanded) sd.onLanded(new THREE.Vector3(sd.x, sd.groundY, sd.z));
         }
       } else {
@@ -615,9 +642,19 @@ export class LootManager {
     }
   }
 
-  spawnSupplyDrop(x, z, onLanded = null) {
+  spawnSupplyDrop(x = null, z = null, onLanded = null, customOpts = null) {
+    if (customOpts?.id && this.containers.some((c) => c.id === customOpts.id)) {
+      return this.supplyDrops.find((s) => s.id === customOpts.id) || null;
+    }
+    if (!Number.isFinite(x) || !Number.isFinite(z)) {
+      const angle = this.rng.range(0, Math.PI * 2);
+      const dist = this.rng.range(18.5, 31.0);
+      x = Math.round(Math.cos(angle) * dist * 10) / 10;
+      z = Math.round(Math.sin(angle) * dist * 10) / 10;
+    }
     const groundY = this.environment ? this.environment.getTerrainHeight(x, z) : 0;
-    const startY = groundY + 22.0;
+    const startLanded = Boolean(customOpts?.landed);
+    const startY = startLanded ? groundY : groundY + 22.0;
 
     const dropRoot = new THREE.Group();
     dropRoot.position.set(x, startY, z);
@@ -645,6 +682,21 @@ export class LootManager {
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.10, 0.70), stripeMat);
     stripe.position.y = 0.32;
     dropRoot.add(crateBody, lidPivot, stripe);
+    this.occluders.push(crateBody, crateLid);
+
+    let colliderBox = null;
+    if (this.collision) {
+      colliderBox = this.collision.addCenteredBox(
+        x,
+        groundY + 0.33,
+        z,
+        0.96,
+        0.66,
+        0.74,
+        'airdrop-crate'
+      );
+      colliderBox.active = startLanded;
+    }
 
     // Cupula do paraquedas militar
     const chuteGroup = new THREE.Group();
@@ -666,6 +718,7 @@ export class LootManager {
       cord.rotation.set(rz * 0.32, 0, -rx * 0.32);
       chuteGroup.add(cord);
     }
+    chuteGroup.visible = !startLanded;
     dropRoot.add(chuteGroup);
 
     // Sinalizador vermelho no chao ao lado do caixote
@@ -687,17 +740,20 @@ export class LootManager {
       opacity: 0.48
     });
 
-    const itemsInside = [
-      { itemId: 'ammo_9mm', count: 24 },
-      { itemId: 'ammo_shells', count: 10 },
-      { itemId: 'medkit', count: 1 },
-      { itemId: 'frag_grenade', count: 2 },
-      { itemId: 'molotov', count: 2 },
-      this.rollFromPool('poi_high_tier')
-    ];
+    const itemsInside = Array.isArray(customOpts?.items) && customOpts.items.length > 0
+      ? customOpts.items.map((it) => ({ itemId: it.itemId, count: it.count }))
+      : [
+          { itemId: 'ammo_9mm', count: 24 },
+          { itemId: 'ammo_shells', count: 10 },
+          { itemId: 'medkit', count: 1 },
+          { itemId: 'frag_grenade', count: 2 },
+          { itemId: 'molotov', count: 2 },
+          this.rollFromPool('poi_high_tier')
+        ];
 
+    const dropId = customOpts?.id || `airdrop_${this.supplyDrops.length + 1}`;
     const containerObj = {
-      id: `airdrop_${this.supplyDrops.length + 1}`,
+      id: dropId,
       labelPt: 'SUPRIMENTO AÉREO MILITAR',
       labelEn: 'MILITARY AIRDROP CRATE',
       group: dropRoot,
@@ -714,17 +770,20 @@ export class LootManager {
     });
 
     const sd = {
+      id: dropId,
       x,
       z,
       groundY,
       currentY: startY,
-      landed: false,
+      landed: startLanded,
       flareLife: 95,
       smokeTimer: 0.1,
       dropRoot,
       chuteGroup,
       flareLight,
       smokeMat,
+      colliderBox,
+      itemsSnapshot: itemsInside.map((it) => ({ itemId: it.itemId, count: it.count })),
       puffs: [],
       onLanded
     };

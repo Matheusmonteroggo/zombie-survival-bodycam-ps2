@@ -1,19 +1,19 @@
 import * as THREE from 'three';
-import { CONFIG, loadSettings } from './config.js';
-import { SeededRNG, createPS2TextureLibrary, CollisionSystem } from './utils.js';
-import { ITEMS } from './items.js';
-import { InventorySystem } from './inventory.js';
-import { LootManager } from './loot.js';
-import { CabinWorld } from './world.js';
-import { ForestEnvironment } from './environment.js';
-import { PlayerController } from './player.js';
-import { ZombieManager } from './zombies.js';
-import { CombatSystem } from './combat.js';
-import { UIManager } from './ui.js';
-import { GameAudio } from './audio.js';
-import { BodycamPostFX } from './postfx.js';
-import { NetworkManager } from './network.js';
-import { DIFFICULTIES, ACHIEVEMENTS, ProgressionSystem } from './progression.js';
+import { CONFIG, loadSettings } from './config.js?v=1.4.3';
+import { SeededRNG, createPS2TextureLibrary, CollisionSystem } from './utils.js?v=1.4.3';
+import { ITEMS, applyOperativeSkinToHands } from './items.js?v=1.4.3';
+import { InventorySystem } from './inventory.js?v=1.4.3';
+import { LootManager } from './loot.js?v=1.4.3';
+import { CabinWorld } from './world.js?v=1.4.3';
+import { ForestEnvironment } from './environment.js?v=1.4.3';
+import { PlayerController } from './player.js?v=1.4.3';
+import { ZombieManager } from './zombies.js?v=1.4.3';
+import { CombatSystem } from './combat.js?v=1.4.3';
+import { UIManager } from './ui.js?v=1.4.3';
+import { GameAudio } from './audio.js?v=1.4.3';
+import { BodycamPostFX } from './postfx.js?v=1.4.3';
+import { NetworkManager } from './network.js?v=1.4.3';
+import { DIFFICULTIES, ACHIEVEMENTS, STORY_META, ProgressionSystem } from './progression.js?v=1.4.3';
 
 class ZombieSurvivalGame {
   constructor() {
@@ -33,6 +33,8 @@ class ZombieSurvivalGame {
     this.renderer.toneMappingExposure = 0.96;
 
     this.textures = createPS2TextureLibrary();
+    applyOperativeSkinToHands(this.textures, this.progression.getSelectedSkin());
+    this.scoreboardOpen = false;
     this.scene = null;
     this.camera = null;
     this.collision = null;
@@ -55,6 +57,7 @@ class ZombieSurvivalGame {
 
     this.itemsLootedCount = 0;
     this.planksBuiltCount = 0;
+    this.runPlaySeconds = 0;
     this.deathModalScheduled = false;
     this.bloodCameraTime = 0;
 
@@ -67,6 +70,12 @@ class ZombieSurvivalGame {
         onPerkUpgraded: () => {
           this.audio.sound('levelup');
           this.syncProgressionModifiers(true);
+        },
+        onSkinSelected: (skin) => {
+          this.audio.sound('ui');
+          if (this.player) this.player.refreshOperativeSkin(skin);
+          if (this.network?.connected) this.network.socket.emit('room:skin', skin.id);
+          this.ui.showToast(`Uniforme equipado: ${skin.namePt}`, 2400);
         },
         onCloseSkillsToGame: () => this.closeSubModalToGame(),
         onCloseLoreReader: () => this.closeSubModalToGame(),
@@ -88,6 +97,9 @@ class ZombieSurvivalGame {
       },
       this.progression
     );
+    this.ui.onVoiceTrigger = (voiceKey, opts) => this.audio.playVoice(voiceKey, opts);
+    this.ui.onVoiceStop = (channel) => this.audio.stopVoiceChannel(channel);
+    this.pendingVoiceTimers = [];
 
     this.progression.onLevelUp = (lvl) => {
       this.audio.sound('levelup');
@@ -99,18 +111,32 @@ class ZombieSurvivalGame {
     };
 
     this.progression.onAchievement = (ach) => {
-      this.audio.sound('levelup');
       const isEn = this.settings.language === 'en';
-      this.ui.showAchievementToast(
-        isEn ? ach.nameEn : ach.namePt,
-        isEn ? 'ACHIEVEMENT UNLOCKED' : 'CONQUISTA DESBLOQUEADA'
-      );
+      if (ach.isPlatinum) {
+        this.audio.sound('platinum');
+        this.ui.showWaveBanner('🏆 JOGO PLATINADO (100%) — FANTASMA DE PLATINA DESBLOQUEADO!', 6400);
+        this.ui.showAchievementToast(
+          isEn ? ach.nameEn : ach.namePt,
+          isEn ? '🏆 PLATINUM TROPHY UNLOCKED' : '🏆 TROFÉU DE PLATINA CONQUISTADO',
+          true
+        );
+      } else {
+        this.audio.sound('levelup');
+        this.ui.showAchievementToast(
+          isEn ? ach.nameEn : ach.namePt,
+          isEn ? 'ACHIEVEMENT UNLOCKED' : 'CONQUISTA DESBLOQUEADA',
+          false
+        );
+      }
+      this.ui.syncDifficultySelector();
     };
 
     this.network = new NetworkManager(this);
+    this.ui.setLoadingProgress(75, 'CONSTRUINDO CABANA & FLORESTA PROCEDURAL...');
     this.buildWorldSession();
     this.applyRuntimeSettings();
     this.bindGlobalKeys();
+    this.ui.hideLoadingScreen();
 
     window.addEventListener('resize', () => this.handleResize());
     document.addEventListener('pointerlockchange', () => {
@@ -227,9 +253,25 @@ class ZombieSurvivalGame {
       this.collision,
       this.textures,
       rng,
-      preset
+      preset,
+      String(seedValue)
     );
     this.cabin.placeOutdoorLoreNotes(this.environment);
+    this.runPlaySeconds = 0;
+    this.tornadoSkyWarned = false;
+    this.tornadoDebrisHitTimer = 0.8;
+    this.tornadoCabinGustTimer = 2.4;
+    this.tornadoWindowWarnTimer = 0;
+    this.clearPendingVoices();
+    this.audio.stopVoiceChannel('radio');
+    this.audio.stopVoiceChannel('elias');
+    this.audio.stopVoiceChannel('player');
+    if ((this.progression.data.storyFragments || []).length >= 5 && this.environment.tornado) {
+      this.environment.tornado.storyClimaxReady = true;
+    }
+    if (this.progression.hasStoryFragment('frag_elias_book')) {
+      this.cabin.spawnBasementStoryFragment();
+    }
 
     const lootRng = new SeededRNG(`${seedValue}-LOOT`);
     this.loot = new LootManager(
@@ -240,15 +282,41 @@ class ZombieSurvivalGame {
       this.collision
     );
 
-    // Eventos Dinamicos (Tempestade, Lua de Sangue, Apagao, Queda de Suprimentos)
+    // Unifica oclusores da Cabana + Floresta (POIs/carros/poco) + Caixotes/Suprimentos
+    this.cabin.occluders.push(...this.environment.occluders, ...this.loot.occluders);
+
+    // Eventos Dinamicos (Tempestade, Chuva Torrencial, Lua de Sangue, Apagao, Queda de Suprimentos, Tornado F4)
     this.environment.onLightning = () => {
       this.audio.sound('thunder');
+    };
+
+    this.environment.onTornadoTouchdown = () => {
+      this.audio.sound('tornado_siren');
+      this.audio.sound('thunder');
+      this.scheduleVoice(1100, 'radio_tornado_touchdown', {
+        channel: 'radio',
+        globalBroadcast: true
+      });
+      this.scheduleVoice(8200, 'elias_tornado_warning', {
+        channel: 'elias',
+        worldPos: this.cabin?.survivorNpc?.worldPos
+      });
+      if (this.player) {
+        this.player.screenShake = Math.max(this.player.screenShake, 0.85);
+      }
+      this.ui.showWaveBanner('🌪 TORNADO CATEGORIA F4 NO SOLO!', 6800);
+      this.ui.showToast('⚠ Faltam ~2 min para o amanhecer: abrigue-se na Cabana ou Porão e fique longe de janelas abertas!', 5600);
     };
 
     this.environment.onDynamicEvent = (kind, active) => {
       if (kind === 'BLACKOUT') {
         this.cabin.blackoutActive = active;
         if (active) {
+          this.audio.playVoice('radio_blackout', {
+            channel: 'radio',
+            globalBroadcast: true,
+            cooldownMs: 25000
+          });
           this.ui.showWaveBanner(
             this.cabin.generator?.isRunning
               ? 'APAGÃO — GERADOR ASSUMIU A REDE!'
@@ -259,13 +327,51 @@ class ZombieSurvivalGame {
           this.ui.showToast('Energia elétrica da rede restabelecida.', 3000);
         }
       } else if (kind === 'STORM') {
-        if (active) this.ui.showWaveBanner('⚡ TEMPESTADE ELÉTRICA NA MATA', 4600);
+        if (active) {
+          this.audio.playVoice('radio_storm', {
+            channel: 'radio',
+            globalBroadcast: true,
+            cooldownMs: 25000
+          });
+          this.ui.showWaveBanner('⚡ TEMPESTADE ELÉTRICA NA MATA', 4600);
+        }
+      } else if (kind === 'HEAVY_RAIN') {
+        if (active) {
+          this.audio.playVoice('radio_heavy_rain', {
+            channel: 'radio',
+            globalBroadcast: true,
+            cooldownMs: 25000
+          });
+          this.ui.showWaveBanner('🌧 CHUVA TORRENCIAL — PASSOS E VISÃO ABAFADOS', 4600);
+        }
       } else if (kind === 'BLOOD_MOON') {
-        if (active) this.ui.showWaveBanner('🩸 LUA DE SANGUE — INFECTADOS FURIOSOS', 5200);
+        if (active) {
+          this.audio.playVoice('radio_blood_moon', {
+            channel: 'radio',
+            globalBroadcast: true,
+            cooldownMs: 25000
+          });
+          this.scheduleVoice(7200, 'elias_blood_moon', {
+            channel: 'elias',
+            worldPos: this.cabin?.survivorNpc?.worldPos
+          });
+          this.ui.showWaveBanner('🩸 LUA DE SANGUE — INFECTADOS FURIOSOS', 5200);
+        }
       } else if (kind === 'SUPPLY_DROP' && active) {
+        if (this.network.active && !this.network.isHost) return;
         const drop = this.loot.spawnSupplyDrop();
         if (drop) {
+          // Adiciona novos oclusores do caixote militar a lista global
+          for (const m of this.loot.occluders) {
+            if (!this.cabin.occluders.includes(m)) this.cabin.occluders.push(m);
+          }
+          if (this.network.active) this.network.sendAirdrop(drop);
           this.audio.sound('radio');
+          this.audio.playVoice('radio_airdrop_inbound', {
+            channel: 'radio',
+            globalBroadcast: true,
+            cooldownMs: 12000
+          });
           const dir = this.getCardinalFromOrigin(drop.x, drop.z);
           this.ui.showWaveBanner(`📦 SUPRIMENTO AÉREO LANÇADO AO ${dir}!`, 5400);
           this.ui.showToast(`Sinalizador vermelho avistado ao ${dir} (${Math.round(Math.hypot(drop.x, drop.z))}m)!`, 4800);
@@ -279,6 +385,11 @@ class ZombieSurvivalGame {
 
     this.environment.onDawnCallback = (cycleStats) => {
       if (this.state !== 'PLAYING' || this.player.isDead) return;
+      this.clearPendingVoices();
+      this.audio.stopVoiceChannel('radio');
+      this.audio.stopVoiceChannel('elias');
+      this.audio.stopVoiceChannel('player');
+      this.audio.sound('dawn_chime');
       this.state = 'DAWN';
       this.audio.setPlaying(false);
       this.player.enabled = false;
@@ -361,9 +472,42 @@ class ZombieSurvivalGame {
     return dirs[Math.round(ang / 45) % 8];
   }
 
+  scheduleVoice(delayMs, voiceKey, opts = {}) {
+    const timer = setTimeout(() => {
+      if (this.state === 'PLAYING' && this.player && !this.player.isDead) {
+        this.audio.playVoice(voiceKey, opts);
+      }
+    }, delayMs);
+    this.pendingVoiceTimers.push(timer);
+  }
+
+  clearPendingVoices() {
+    if (!this.pendingVoiceTimers) return;
+    for (const t of this.pendingVoiceTimers) clearTimeout(t);
+    this.pendingVoiceTimers.length = 0;
+  }
+
   wireStage3Callbacks() {
     this.zombies.onWaveStart = (waveNum) => {
+      this.audio.sound('wave_horn');
+      if (waveNum === 1) {
+        this.scheduleVoice(1700, 'radio_nightfall', {
+          channel: 'radio',
+          globalBroadcast: true,
+          cooldownMs: 45000
+        });
+      }
       this.ui.showWaveBanner(`${this.ui.t('notifyWaveIncoming')} — ONDA ${waveNum}`, 4800);
+    };
+
+    this.zombies.onZombieSound = (kind, pos) => {
+      this.audio.sound(kind, pos);
+    };
+
+    this.zombies.onAcidSpitFired = (startPos, vel, dmg) => {
+      if (this.network.active && this.network.isHost) {
+        this.network.sendFx('spit', startPos, vel, '', { dmg });
+      }
     };
 
     this.zombies.onHordeWarning = () => {
@@ -413,6 +557,21 @@ class ZombieSurvivalGame {
       if (res && res.worldPos && this.loot) {
         this.loot.spawnWoodSplinters(res.worldPos, res.destroyedPlank ? 12 : 4);
       }
+      if (res && res.worldPos) {
+        if (res.brokeWindow) {
+          this.audio.sound('glass_break', res.worldPos);
+        } else if (res.destroyedPlank || res.brokeLock) {
+          this.audio.sound('wood_break', res.worldPos);
+        } else {
+          this.audio.sound('wood_hit', res.worldPos);
+        }
+        if (this.network.active && this.network.isHost) {
+          this.network.sendFx('barricade_hit', res.worldPos, null, '', {
+            destroyed: Boolean(res.destroyedPlank || res.brokeLock)
+          });
+          this.network.syncObjectsNow();
+        }
+      }
       if (res && res.destroyedPlank) {
         this.ui.showToast(this.ui.t('notifyPlankBroken'), 2400);
       }
@@ -421,7 +580,7 @@ class ZombieSurvivalGame {
     this.combat.onBloodSplash = () => {
       this.bloodCameraTime = Math.min(4, this.bloodCameraTime + 1.7);
     };
-    this.combat.onSound = (kind, pos) => this.audio.sound(kind, pos);
+    this.combat.onSound = (kind, pos, extra) => this.audio.sound(kind, pos, extra);
     this.combat.onNotify = (msg) => this.ui.showToast(msg, 2200);
     this.combat.onHitmarker = (info) => this.ui.flashHitmarker(info);
     this.combat.onInventoryChanged = () => this.onInventoryChanged();
@@ -434,6 +593,16 @@ class ZombieSurvivalGame {
       if (this.player) this.player.screenShake = Math.max(this.player.screenShake, shake);
       if (this.postfx) this.postfx.triggerRecoil(0.95);
     };
+    this.combat.onCheckFriendlyFire = (raycaster, maxDist, rawDmg) => {
+      if (this.network.active) this.network.checkFriendlyFire(raycaster, maxDist, rawDmg);
+    };
+    this.combat.onCombatFx = (kind, pos, vel, trapType) => {
+      if (this.network.active) this.network.sendFx(kind, pos, vel, trapType);
+    };
+    this.combat.onTrapAction = (op, payload, cb) => {
+      if (this.network.active) this.network.sendTrapAction(op, payload, cb);
+      else if (cb) cb(true);
+    };
   }
 
   getPlayerDropTransform() {
@@ -445,6 +614,33 @@ class ZombieSurvivalGame {
       this.player.position.z
     );
     return { origin, forward };
+  }
+
+  spawnWorldDrop(itemId, count, durability, origin, forward, loadedAmmo = null) {
+    this.audio.sound('drop');
+    if (this.network.active && this.network.connected) {
+      const dropDist = 1.0;
+      let tx = origin.x + forward.x * dropDist;
+      let tz = origin.z + forward.z * dropDist;
+      let groundY = this.collision ? this.collision.getSupportHeight(tx, tz, origin.y + 0.2) : 0;
+      if (Math.abs(groundY - origin.y) > 1.2) {
+        tx = origin.x + forward.x * 0.35;
+        tz = origin.z + forward.z * 0.35;
+        groundY = this.collision ? this.collision.getSupportHeight(tx, tz, origin.y + 0.2) : origin.y;
+      }
+      this.network.sendDrop({
+        itemId,
+        count,
+        durability,
+        loadedAmmo,
+        x: tx,
+        y: groundY,
+        z: tz,
+        rotY: Math.random() * Math.PI * 2
+      });
+      return;
+    }
+    this.loot.dropItemInWorld(itemId, count, durability, origin, forward, loadedAmmo);
   }
 
   useInventorySlot(zone, idx, silentIfNonConsumable = false) {
@@ -476,7 +672,7 @@ class ZombieSurvivalGame {
     const usedItemId = slot.itemId;
     this.player.applyConsumableEffects(eff, usedItemId);
     this.inventory.removeSlotAmount(zone, idx, 1);
-    this.audio.sound('consume');
+    this.audio.sound('consume', null, usedItemId);
 
     const name = this.ui.itemName(def);
     if (wasBleeding && !this.player.isBleeding) {
@@ -488,10 +684,6 @@ class ZombieSurvivalGame {
   }
 
   dropInventorySlot(zone, idx, singleUnitOnly = false) {
-    if (this.network.active) {
-      this.ui.showToast('Descarte de itens não é sincronizado no cooperativo.', 2500);
-      return false;
-    }
     const slot = this.inventory.getSlot(zone, idx);
     if (!slot) return false;
     const def = ITEMS[slot.itemId];
@@ -500,7 +692,7 @@ class ZombieSurvivalGame {
     if (!removed) return false;
 
     const { origin, forward } = this.getPlayerDropTransform();
-    this.loot.dropItemInWorld(
+    this.spawnWorldDrop(
       removed.itemId,
       removed.count,
       removed.durability,
@@ -554,6 +746,7 @@ class ZombieSurvivalGame {
     }
 
     this.loot.spawnWoodSplinters(barricade.worldPos, 4);
+    this.network.syncObjectsNow();
     this.ui.showToast(
       `${this.ui.t('notifyPlankAdded')} (${barricade.planks.length}/${CONFIG.MAX_BARRICADE_PLANKS})`,
       2200
@@ -581,27 +774,21 @@ class ZombieSurvivalGame {
     this.inventory.consumeItemById('nails', 1);
     this.inventory.damageToolById('hammer', 1);
     this.player.playActionAnimation('hammer_blow');
+    this.audio.sound('hammer', barricade.worldPos);
     if (this.zombies) {
       this.zombies.notifyNoise(barricade.worldPos, 20.0, 'hammering');
     }
+    this.network.syncObjectsNow();
     this.ui.showToast(`${this.ui.t('notifyBarricadeRepaired')} (${res.summary.pct}%)`, 2200);
     return true;
   }
 
   tryRemoveBarricadePlank(barricade) {
     if (!barricade || barricade.planks.length === 0) return false;
-    if (this.network.active) {
-      const trial = new InventorySystem();
-      trial.hotbar = this.inventory.hotbar.map((s) => (s ? { ...s } : null));
-      trial.backpack = this.inventory.backpack.map((s) => (s ? { ...s } : null));
-      if (trial.addItem('plank', 1).remaining) {
-        this.ui.showToast('Libere espaço para recuperar a tábua.', 2400);
-        return false;
-      }
-    }
     const removed = this.cabin.removeBarricadePlank(barricade);
     if (!removed || !removed.ok) return false;
 
+    this.audio.sound('pry', barricade.worldPos);
     if (this.inventory.hasItem('crowbar', 1)) {
       this.inventory.damageToolById('crowbar', 1);
     }
@@ -610,7 +797,7 @@ class ZombieSurvivalGame {
       const res = this.inventory.addItem('plank', 1);
       if (res.remaining > 0) {
         const { origin, forward } = this.getPlayerDropTransform();
-        this.loot.dropItemInWorld('plank', 1, null, origin, forward);
+        this.spawnWorldDrop('plank', 1, null, origin, forward);
       }
     }
 
@@ -619,13 +806,78 @@ class ZombieSurvivalGame {
     }
 
     this.loot.spawnWoodSplinters(barricade.worldPos, 6);
+    this.network.syncObjectsNow();
     this.ui.showToast(this.ui.t('notifyPlankRemoved'), 2200);
     return true;
+  }
+
+  tryApplyBarbedWire(barricade) {
+    if (!barricade || barricade.planks.length === 0) {
+      this.ui.showToast('Pregue ao menos 1 tábua antes de instalar Arame Farpado!', 2400);
+      return false;
+    }
+    if (barricade.hasBarbedWire) {
+      this.ui.showToast('Esta barricada já está reforçada com Arame Farpado.', 2000);
+      return false;
+    }
+    if (!this.inventory.hasItem('barbed_wire', 1)) {
+      this.ui.showToast('Você precisa de Arame Farpado na mochila.', 2200);
+      return false;
+    }
+    const res = this.cabin.addBarbedWire(barricade);
+    if (!res?.ok) return false;
+    this.inventory.consumeItemById('barbed_wire', 1);
+    this.player.playActionAnimation('hammer_blow');
+    this.audio.sound('wire', barricade.worldPos);
+    this.progression.addXP(15);
+    this.network.syncObjectsNow();
+    this.ui.showToast('⚡ Arame Farpado instalado! Zumbis sofrem dano ao atacar.', 2600);
+    return true;
+  }
+
+  handleQuickBarricadeKey() {
+    if (this.state !== 'PLAYING' || this.player.isDead || this.player.isDowned) return;
+    const f = this.player.focusedInteractable;
+    const barr = f ? f.barricade || f.windowObj?.barricade || f.door?.barricade : null;
+    if (!barr) {
+      this.ui.showToast('Mire em uma janela ou porta para barricar [B].', 1800);
+      return;
+    }
+    const active = this.inventory.getActiveItem();
+    if (
+      barr.planks.length > 0 &&
+      !barr.hasBarbedWire &&
+      this.inventory.hasItem('barbed_wire', 1) &&
+      (active?.itemId === 'barbed_wire' ||
+        barr.planks.length >= CONFIG.MAX_BARRICADE_PLANKS ||
+        !this.inventory.hasItem('plank', 1))
+    ) {
+      this.tryApplyBarbedWire(barr);
+      return;
+    }
+    if (barr.planks.length < CONFIG.MAX_BARRICADE_PLANKS && this.inventory.hasItem('plank', 1)) {
+      this.tryBuildBarricade(barr);
+      return;
+    }
+    if (barr.planks.length > 0 && !barr.hasBarbedWire && this.inventory.hasItem('barbed_wire', 1)) {
+      this.tryApplyBarbedWire(barr);
+      return;
+    }
+    const sum = this.cabin.getBarricadeSummary(barr);
+    if (sum.needsRepair) {
+      this.tryRepairBarricade(barr);
+      return;
+    }
+    this.tryBuildBarricade(barr);
   }
 
   strikeBarricade(barricade, activeOverride = null) {
     if (!barricade) return false;
     const activeItem = activeOverride || this.inventory.getActiveItem();
+
+    if (activeItem && activeItem.itemId === 'barbed_wire') {
+      return this.tryApplyBarbedWire(barricade);
+    }
 
     if (activeItem && (activeItem.itemId === 'hammer' || activeItem.itemId === 'plank')) {
       const sum = this.cabin.getBarricadeSummary(barricade);
@@ -650,7 +902,14 @@ class ZombieSurvivalGame {
     const res = this.cabin.damageBarricade(barricade, dmg);
     if (!res || !res.hit) return false;
 
+    this.audio.sound(res.destroyedPlank ? 'wood_break' : 'wood_hit', res.worldPos);
     this.loot.spawnWoodSplinters(res.worldPos, res.destroyedPlank ? 14 : 5);
+    if (this.network.active) {
+      this.network.sendFx('barricade_hit', res.worldPos, null, '', {
+        destroyed: Boolean(res.destroyedPlank)
+      });
+      this.network.syncObjectsNow();
+    }
     if (res.destroyedPlank) {
       this.ui.showToast(this.ui.t('notifyPlankBroken'), 2200);
     }
@@ -666,9 +925,11 @@ class ZombieSurvivalGame {
       this.inventory.cycleHotbar(delta);
     };
 
-    this.player.onPrimaryCombatAction = (mode, fromAutoHold) => {
-      if (this.combat) this.combat.handlePrimaryAction(mode, fromAutoHold);
+    this.player.onPrimaryCombatAction = (mode, fromAutoHold, isHeavy = false) => {
+      if (this.combat) this.combat.handlePrimaryAction(mode, fromAutoHold, isHeavy);
     };
+
+    this.player.onQuickBarricadeKey = () => this.handleQuickBarricadeKey();
 
     this.player.onReloadWeapon = () => {
       return this.combat ? this.combat.tryReloadActiveWeapon() : false;
@@ -680,6 +941,7 @@ class ZombieSurvivalGame {
 
     this.player.onShove = (origin, forward, forceMult) => {
       this.audio.sound('shove');
+      if (this.network.active) this.network.sendFx('shove', this.player.position);
       if (this.postfx) this.postfx.triggerRecoil(0.24);
       if (this.zombies) {
         const pushed = this.zombies.shoveZombies(origin, forward, 2.35, forceMult);
@@ -687,6 +949,10 @@ class ZombieSurvivalGame {
           this.ui.flashHitmarker({ killed: false, headshot: false });
         }
       }
+    };
+
+    this.player.onPlayerSfx = (kind, extra) => {
+      this.audio.sound(kind, null, extra);
     };
 
     this.player.onNightVisionToggled = (isOn) => {
@@ -713,7 +979,9 @@ class ZombieSurvivalGame {
         gen.isRunning = true;
         this.audio.sound('generator', gen.worldPos);
         this.progression.unlockAchievement('power_restored');
+        this.cabin.spawnBasementStoryFragment();
         this.progression.addXP(25);
+        this.network.syncObjectsNow();
         this.ui.showToast(`⚙ Gerador abastecido e ligado (${Math.round(gen.fuel)}%)!`, 3200);
         return;
       }
@@ -726,16 +994,31 @@ class ZombieSurvivalGame {
       if (gen.isRunning) {
         this.audio.sound('generator', gen.worldPos);
         this.progression.unlockAchievement('power_restored');
+        this.cabin.spawnBasementStoryFragment();
         if (this.zombies) this.zombies.notifyNoise(gen.worldPos, 24.0, 'generator');
         this.ui.showToast(`⚙ Gerador LIGADO (${Math.round(gen.fuel)}%) — Holofotes e recarga ativos!`, 3000);
       } else {
-        this.audio.sound('latch');
+        this.audio.sound('switch', gen.worldPos);
         this.ui.showToast('Gerador desligado para economizar combustível.', 2400);
       }
+      this.network.syncObjectsNow();
     };
 
     this.player.onRadioInteract = (radio) => {
       this.audio.sound('radio', radio.worldPos);
+
+      // Se as 6 paginas rasgadas do quebra-cabeca foram reunidas, transmite o Dossie Eclipse e ZERA A HISTORIA!
+      if (this.progression.canCompleteStory()) {
+        this.progression.completeStory();
+        this.audio.sound('dawn_chime');
+        if (this.network.active) {
+          this.network.sendFx('story_clear', radio.worldPos);
+        }
+        this.ui.showWaveBanner('📡 CÓDIGO 49-17-82 TRANSMITIDO — HISTÓRIA ZERADA!', 5800);
+        this.openSubModalFromGame('story_finale');
+        return;
+      }
+
       const cs = this.environment.getCycleState();
       if (cs.isNight && radio.cooldown <= 0) {
         radio.cooldown = 180;
@@ -744,29 +1027,177 @@ class ZombieSurvivalGame {
         this.progression.addXP(30);
         const drop = this.loot.spawnSupplyDrop();
         if (drop) {
+          for (const m of this.loot.occluders) {
+            if (!this.cabin.occluders.includes(m)) this.cabin.occluders.push(m);
+          }
+          if (this.network.active) this.network.sendAirdrop(drop);
+          this.audio.playVoice('radio_airdrop_inbound', {
+            channel: 'radio',
+            worldPos: radio.worldPos
+          });
           const dir = this.getCardinalFromOrigin(drop.x, drop.z);
           this.ui.showWaveBanner(`📦 SUPRIMENTO MILITAR LANÇADO AO ${dir}!`, 5200);
           this.ui.showToast(`Rádio 142.8 MHz: Carga aérea caindo ao ${dir} (${Math.round(Math.hypot(drop.x, drop.z))}m)!`, 4500);
         }
+        this.network.syncObjectsNow();
         return;
       }
       const forecast = this.environment.getRadioForecastKey();
+      const forecastVoiceMap = {
+        NIGHTFALL_SOON:
+          cs.isNight && radio.cooldown > 0 ? 'radio_no_signal_cooldown' : 'radio_nightfall',
+        STORM: 'radio_storm',
+        HEAVY_RAIN: 'radio_heavy_rain',
+        BLACKOUT: 'radio_blackout',
+        BLOOD_MOON: 'radio_blood_moon',
+        TORNADO_FORMING: 'radio_tornado_forming',
+        TORNADO: 'radio_tornado_touchdown'
+      };
+      this.audio.playVoice(forecastVoiceMap[forecast] || 'radio_nightfall', {
+        channel: 'radio',
+        worldPos: radio.worldPos
+      });
       const forecastMsg = {
         NIGHTFALL_SOON: 'Rádio 142.8 MHz: Escuridão se aproxima. Fortifique janelas e abasteça o gerador.',
         STORM: 'Rádio 142.8 MHz: Frente de Tempestade Elétrica detectada na região.',
+        HEAVY_RAIN: 'Rádio 142.8 MHz: Chuva Torrencial intensa reduzindo visibilidade na mata.',
         BLACKOUT: 'Rádio 142.8 MHz: Instabilidade na rede elétrica — risco de Apagão iminente.',
-        BLOOD_MOON: 'Rádio 142.8 MHz: Anomalia atmosférica Lua de Sangue em curso.'
+        BLOOD_MOON: 'Rádio 142.8 MHz: Anomalia atmosférica Lua de Sangue em curso.',
+        TORNADO_FORMING: 'Rádio 142.8 MHz: ⚠ ALERTA — Supercélula em rotação no céu! Risco de Tornado antes do amanhecer!',
+        TORNADO: 'Rádio 142.8 MHz: 🌪 EMERGÊNCIA — Tornado F4 no solo! Permaneça no Porão ou Cabana barricada!'
       };
-      this.ui.showToast(forecastMsg[forecast] || forecastMsg.NIGHTFALL_SOON, 4000);
+      this.ui.showToast(forecastMsg[forecast] || forecastMsg.NIGHTFALL_SOON, 4400);
+    };
+
+    this.player.onWellInteract = (well) => {
+      if (!well) return;
+      if (well.cooldown > 0) {
+        this.ui.showToast(`Poço ainda recarregando água subterrânea (${Math.ceil(well.cooldown)}s).`, 2400);
+        return;
+      }
+      well.cooldown = 45.0;
+      well.animTimer = 1.1;
+      this.player.thirst = Math.min(CONFIG.PLAYER_THIRST, this.player.thirst + 38);
+      this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 12);
+      this.player.triggerUseAnim('water');
+      const soundPos = well.worldPos || new THREE.Vector3(well.x, (well.y || 0) + 1.1, well.z);
+      this.audio.sound('well_water', soundPos);
+      this.audio.sound('consume', soundPos);
+      if (this.zombies) this.zombies.notifyNoise(soundPos, 9.5, 'well');
+      this.ui.showToast('💧 Água gelada puxada do poço (+38 Sede, +12 Fôlego)!', 3000);
+    };
+
+    this.player.onSecondWind = () => {
+      this.audio.sound('second_wind');
+      this.ui.showToast('⚡ SEGUNDO FÔLEGO! Empurrão de adrenalina (+35% força, +18 fôlego)!', 2800);
+    };
+
+    this.player.onStoryFragmentInteract = (fragmentId) => {
+      const res = this.progression.collectStoryFragment(fragmentId);
+      if (!res) return;
+      this.audio.sound('page_turn');
+      if (fragmentId === 'frag_elias_book') {
+        this.cabin.spawnBasementStoryFragment();
+      }
+      this.openSubModalFromGame('story_fragment', res.fragment);
+      if (res.allCollected && !this.progression.data.storyCompleted) {
+        this.ui.showToast(
+          '🧩 QUEBRA-CABEÇA COMPLETO (6/6)! Transmita o código 49-17-82 no Rádio Militar [E]!',
+          4600
+        );
+      } else if (res.isNew) {
+        this.ui.showToast(
+          `✂ Página Rasgada (${this.progression.data.storyFragments.length}/6) adicionada ao Quebra-Cabeça (+65 XP)!`,
+          3400
+        );
+      }
     };
 
     this.player.onNoteInteract = (noteId) => {
       const res = this.progression.collectNote(noteId);
       if (!res) return;
-      this.audio.sound('ui');
+      this.audio.sound('page_turn');
       this.openSubModalFromGame('lore', res.note);
       if (res.isNew) {
         this.ui.showToast('📄 Novo Registro adicionado aos Diários (+45 XP)!', 2800);
+      }
+    };
+
+    this.player.onNpcInteract = (npc) => {
+      const dayNum = this.environment?.dayNumber || 1;
+      this.audio.sound('radio', npc.worldPos);
+      const { origin, forward } = this.getPlayerDropTransform();
+      const giveOrDrop = (itemId, count) => {
+        const res = this.inventory.addItem(itemId, count);
+        if (res.remaining > 0 && this.loot) {
+          this.spawnWorldDrop(itemId, res.remaining, null, origin, forward);
+        }
+      };
+
+      // Entrega da 6a e ultima pagina rasgada da historia diretamente pelo Sargento Elias!
+      if (
+        !this.progression.hasStoryFragment('frag_elias_confession') &&
+        this.progression.hasStoryFragment('frag_elias_book') &&
+        ((this.progression.data.storyFragments || []).length >= 3 || npc.tradesDone >= 1)
+      ) {
+        const res = this.progression.collectStoryFragment('frag_elias_confession');
+        if (res) {
+          this.audio.sound('page_turn');
+          this.audio.playVoice('elias_final_page_confession', {
+            channel: 'elias',
+            worldPos: npc.worldPos
+          });
+          this.openSubModalFromGame('story_fragment', res.fragment);
+          this.ui.showToast(
+            '🎖 Sargento Elias entregou a ÚLTIMA PÁGINA RASGADA do Dossiê Eclipse!',
+            4400
+          );
+          return;
+        }
+      }
+
+      if (npc.lastGiftDay < dayNum) {
+        npc.lastGiftDay = dayNum;
+        giveOrDrop('ammo_9mm', 14);
+        giveOrDrop('bandage', 1);
+        giveOrDrop('barbed_wire', 1);
+        this.progression.addXP(25);
+        this.network.syncObjectsNow();
+        this.audio.playVoice('elias_daily_gift', { channel: 'elias', worldPos: npc.worldPos });
+        this.ui.showToast(
+          '🎖 Sargento Elias: "Pegue 9mm, atadura e arame farpado! Cobrirei o pátio da janela à noite!"',
+          4200
+        );
+        return;
+      }
+
+      if (this.inventory.hasItem('scrap', 2) || this.inventory.hasItem('plank', 2)) {
+        if (this.inventory.hasItem('scrap', 2)) this.inventory.consumeItemById('scrap', 2);
+        else this.inventory.consumeItemById('plank', 2);
+        npc.tradesDone += 1;
+        this.progression.unlockAchievement('elias_ally');
+        giveOrDrop('ammo_shells', 6);
+        giveOrDrop('molotov', 1);
+        this.progression.addXP(20);
+        this.network.syncObjectsNow();
+        this.audio.playVoice('elias_trade_done', { channel: 'elias', worldPos: npc.worldPos });
+        this.ui.showToast(
+          '🎖 Sargento Elias: "Troca feita! 6x Cartuchos Cal.12 e 1x Coquetel Molotov entregues."',
+          3800
+        );
+      } else {
+        this.audio.playVoice('elias_trade_need_items', { channel: 'elias', worldPos: npc.worldPos });
+        this.ui.showToast(
+          '🎖 Sargento Elias: "Traga 2x Sucata ou 2x Tábua para trocar por Cartuchos Cal.12 + Molotov!"',
+          3400
+        );
+      }
+    };
+
+    this.player.onPlayerDowned = (downed) => {
+      if (downed) {
+        this.audio.sound('hurt');
+        this.ui.showToast('⚠ Você caiu abatido! Aguarde um aliado segurar [E] para reanimá-lo!', 4200);
       }
     };
 
@@ -776,11 +1207,19 @@ class ZombieSurvivalGame {
     };
 
     this.player.onEmitNoise = (pos, radius, kind) => {
-      if (kind === 'footstep') this.audio.sound('footstep');
+      if (kind === 'footstep') {
+        const loc = this.cabin ? this.cabin.getLocationTag(pos) : 'FOREST';
+        const surface = loc === 'BASEMENT' ? 'stone' : loc === 'FOREST' ? 'grass' : 'wood';
+        this.audio.sound('footstep', null, {
+          surface,
+          sprint: Boolean(this.player.isSprinting),
+          crouch: Boolean(this.player.isCrouching)
+        });
+      }
       if (this.zombies) this.zombies.notifyNoise(pos, radius, kind);
     };
 
-    this.player.onPlayerDeath = () => {
+    this.player.onPlayerDeath = (source = 'zombie') => {
       if (this.deathModalScheduled) return;
       this.deathModalScheduled = true;
       this.wasLockedDuringPlay = false;
@@ -804,7 +1243,8 @@ class ZombieSurvivalGame {
           zombiesKilled: this.zombies ? this.zombies.totalKills : 0,
           distanceWalked: this.player.distanceWalked,
           totalSurvivedSeconds: this.environment.totalSurvivedSeconds || 0,
-          hardcoreReset
+          hardcoreReset,
+          deathSource: source
         });
       }, 950);
     };
@@ -819,6 +1259,26 @@ class ZombieSurvivalGame {
           : 1.0;
       const speedMult = itemSpeed * perkSpeed;
 
+      if (focus.type === 'peer_downed' && focus.peerId) {
+        return {
+          canHoldE: true,
+          duration: 2.1 / perkSpeed,
+          execute: () => {
+            if (this.network.active) this.network.sendRevive(focus.peerId);
+          }
+        };
+      }
+      if (focus.type === 'well' && (focus.wellObj || focus.well)) {
+        const w = focus.wellObj || focus.well;
+        if (w.cooldown <= 0) {
+          return {
+            canHoldE: true,
+            duration: 0.55 / perkSpeed,
+            execute: () => this.player.onWellInteract(w)
+          };
+        }
+        return null;
+      }
       if (focus.type === 'trap' && focus.trap) {
         return {
           canHoldE: true,
@@ -891,6 +1351,7 @@ class ZombieSurvivalGame {
         pickup.loadedAmmo !== undefined ? pickup.loadedAmmo : null
       );
       if (res.added > 0 && res.remaining === 0) {
+        this.audio.sound('pickup');
         this.loot.removePickup(pickup);
         this.itemsLootedCount += res.added;
         this.ui.showToast(
@@ -898,6 +1359,7 @@ class ZombieSurvivalGame {
           2200
         );
       } else if (res.added > 0 && res.remaining > 0) {
+        this.audio.sound('pickup');
         pickup.count = res.remaining;
         this.itemsLootedCount += res.added;
         this.ui.showToast(
@@ -905,6 +1367,7 @@ class ZombieSurvivalGame {
           3000
         );
       } else {
+        this.audio.sound('dry');
         this.ui.showToast(
           res.reason === 'overweight'
             ? this.ui.t('notifyInvFull')
@@ -916,19 +1379,13 @@ class ZombieSurvivalGame {
 
     this.player.onContainerSearch = (container, claimed = false) => {
       if (this.network.active && !claimed) {
-        const trial = new InventorySystem();
-        trial.hotbar = this.inventory.hotbar.map((s) => (s ? { ...s } : null));
-        trial.backpack = this.inventory.backpack.map((s) => (s ? { ...s } : null));
-        if (container.itemsInside.some((item) => trial.addItem(item.itemId, item.count).remaining > 0)) {
-          this.ui.showToast('Libere espaço para todo o conteúdo antes de abrir.', 2600);
-          return;
-        }
         this.network.claim(`container_${container.id}`, (ok) => {
           if (ok) this.player.onContainerSearch(container, true);
           else this.ui.showToast('Caixote já aberto ou conexão perdida.', 2500);
         });
         return;
       }
+      this.audio.sound('rummage', container.position);
       const items = this.loot.openContainer(container);
       if (!items.length) {
         this.ui.showToast(this.ui.t('promptContainerEmpty'), 2000);
@@ -945,18 +1402,29 @@ class ZombieSurvivalGame {
           names.push(`${this.ui.itemName(def)} x${res.added}`);
         }
         if (res.remaining > 0) {
-          this.loot.dropItemInWorld(entry.itemId, res.remaining, null, origin, forward);
+          this.spawnWorldDrop(entry.itemId, res.remaining, null, origin, forward);
           names.push(`${this.ui.itemName(def)} x${res.remaining} (no chão)`);
         }
       }
       this.progression.addXP(12);
+      // Abrir uma Caixa Militar de Suprimento Aereo tambem entrega o Manifesto Rasgado VANT-07 (Pag. 5/6)!
+      if (String(container.id || '').startsWith('airdrop_') && !this.progression.hasStoryFragment('frag_airdrop_manifest')) {
+        const fragRes = this.progression.collectStoryFragment('frag_airdrop_manifest');
+        if (fragRes?.isNew) {
+          names.push('✂ Manifesto Rasgado VANT-07 (Pág. 5/6)');
+        }
+      }
       this.ui.showToast(`${this.ui.t('notifyContainerOpened')}: ${names.join(', ')}`, 3800);
     };
 
     this.player.onWindowToggle = (windowObj) => {
       const res = this.cabin.toggleWindow(windowObj);
       if (res.action === 'barricaded_blocked') {
+        this.audio.sound('latch');
         this.ui.showToast('Janela bloqueada por tábuas! Segure [X] para remover.', 2400);
+      } else {
+        this.audio.sound('window', new THREE.Vector3(windowObj.x, windowObj.y, windowObj.z));
+        this.network.syncObjectsNow();
       }
     };
 
@@ -980,15 +1448,18 @@ class ZombieSurvivalGame {
       }
       if (this.inventory.hasItem('battery', 1)) {
         this.player.playActionAnimation('battery_swap', { itemId: 'battery' });
+        this.audio.sound('reload');
         this.inventory.consumeItemById('battery', 1);
         this.player.flashlightBattery = Math.min(100, this.player.flashlightBattery + 65);
         this.ui.showToast('Pilha trocada (+65% Bateria)!', 2200);
       } else if (this.inventory.hasItem('heavy_battery', 1)) {
         this.player.playActionAnimation('battery_swap', { itemId: 'heavy_battery' });
+        this.audio.sound('reload');
         this.inventory.consumeItemById('heavy_battery', 1);
         this.player.flashlightBattery = 100;
         this.ui.showToast('Bateria industrial instalada (100%)!', 2200);
       } else {
+        this.audio.sound('dry');
         this.ui.showToast('Sem pilhas na mochila para recarregar.', 2200);
       }
     };
@@ -1000,6 +1471,8 @@ class ZombieSurvivalGame {
         this.ui.showToast(this.ui.t('promptLockedDoor'), 2200);
       } else if (res.action === 'barricaded_blocked') {
         this.ui.showToast(this.ui.t('promptBarricadedDoor'), 2400);
+      } else {
+        this.network.syncObjectsNow();
       }
     };
 
@@ -1007,6 +1480,7 @@ class ZombieSurvivalGame {
       const lockedNow = this.cabin.toggleDoorLock(door);
       this.audio.sound('latch');
       this.player.doorsLockedCount += 1;
+      this.network.syncObjectsNow();
       this.ui.showToast(
         lockedNow ? this.ui.t('notifyDoorLocked') : this.ui.t('notifyDoorUnlocked'),
         2000
@@ -1016,7 +1490,8 @@ class ZombieSurvivalGame {
 
     this.player.onLampToggle = (lamp) => {
       const isOn = this.cabin.toggleLamp(lamp);
-      this.audio.sound('latch');
+      this.audio.sound('switch');
+      this.network.syncObjectsNow();
       const name = this.settings.language === 'en' ? lamp.labelEn : lamp.labelPt;
       const msg = isOn
         ? `${name}: ${this.ui.t('notifyLampOn')} (+${lamp.detectionPct}%)`
@@ -1044,6 +1519,10 @@ class ZombieSurvivalGame {
       this.ui.openSkillsModal(true);
     } else if (kind === 'lore') {
       this.ui.openLoreReader(payload);
+    } else if (kind === 'story_fragment') {
+      this.ui.openStoryFragmentReader(payload);
+    } else if (kind === 'story_finale') {
+      this.ui.openStoryFinaleModal();
     }
   }
 
@@ -1107,13 +1586,37 @@ class ZombieSurvivalGame {
   bindGlobalKeys() {
     window.addEventListener('keydown', (e) => {
       if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-      if ((e.code === 'Tab' || e.code === 'KeyI') && !e.repeat) {
+
+      // Placar Tatico (§7.13): [Tab] em Co-op ou [F1] em qualquer modo
+      if (
+        (e.code === 'F1' || (e.code === 'Tab' && this.network.active)) &&
+        this.state === 'PLAYING'
+      ) {
+        e.preventDefault();
+        if (!e.repeat) {
+          this.scoreboardOpen = true;
+          this.refreshScoreboardOverlay();
+        }
+        return;
+      }
+
+      if ((e.code === 'KeyI' || (e.code === 'Tab' && !this.network.active)) && !e.repeat) {
         if (this.state === 'PLAYING' && !this.player.isDead) {
           e.preventDefault();
           if (this.player.inventoryOpen) this.closeInventory();
           else this.openInventory();
         }
         return;
+      }
+
+      if (e.code === 'KeyE' && !e.repeat && this.state === 'PLAYING' && this.modalOverlayOpen) {
+        const readerOpen = this.ui.el.loreReaderModal && !this.ui.el.loreReaderModal.classList.contains('hidden');
+        const finaleOpen = this.ui.el.storyFinaleModal && !this.ui.el.storyFinaleModal.classList.contains('hidden');
+        if (readerOpen || finaleOpen) {
+          e.preventDefault();
+          this.closeSubModalToGame();
+          return;
+        }
       }
 
       if (e.code === 'KeyT' && !e.repeat && this.state === 'PLAYING' && !this.player.inventoryOpen && !this.player.isDead) {
@@ -1128,10 +1631,78 @@ class ZombieSurvivalGame {
         }
       }
     });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'F1' || e.code === 'Tab') {
+        if (this.scoreboardOpen) {
+          this.scoreboardOpen = false;
+          this.ui.setScoreboardVisible(false);
+        }
+      }
+    });
+  }
+
+  refreshScoreboardOverlay() {
+    if (!this.scoreboardOpen) return;
+    const rows = this.network.getScoreboardRows();
+    const diff = this.settings.difficulty || 'SURVIVOR';
+    const meta = this.network.active && this.network.room
+      ? `SALA ${this.network.room.code} // ${diff} // ${this.network.roomSettings.friendlyFire ? 'FF ON' : 'FF OFF'}`
+      : `OPERAÇÃO SOLO // ${diff}`;
+    this.ui.setScoreboardVisible(true, rows, meta);
+  }
+
+  updateNpcOverwatch(dt, isNight) {
+    const npc = this.cabin?.survivorNpc;
+    if (!npc || !isNight || !this.zombies) return;
+    if (this.network.active && !this.network.isHost) return;
+
+    npc.overwatchCooldown = Math.max(0, npc.overwatchCooldown - dt);
+    if (npc.overwatchCooldown > 0) return;
+
+    let targetZ = null;
+    let bestDist = 25.0;
+    for (const z of this.zombies.zombies) {
+      if (z.hp <= 0 || z.position.z < 2.2) continue;
+      const d = Math.hypot(z.position.x - npc.snipeOrigin.x, z.position.z - npc.snipeOrigin.z);
+      if (d < bestDist) {
+        bestDist = d;
+        targetZ = z;
+      }
+    }
+    if (!targetZ) {
+      npc.overwatchCooldown = 1.5;
+      return;
+    }
+
+    npc.overwatchCooldown = 11.5;
+    npc.muzzleTimer = 0.09;
+    this.audio.sound('rifle', npc.snipeOrigin);
+    this.audio.playVoice('elias_overwatch_shot', {
+      channel: 'elias',
+      worldPos: npc.snipeOrigin,
+      cooldownMs: 26000
+    });
+    const hitPt = targetZ.position.clone().add(new THREE.Vector3(0, 1.32, 0));
+    if (this.combat) {
+      this.combat.spawnBulletTracer(npc.snipeOrigin, hitPt);
+      this.combat.spawnHitImpactFX(hitPt, true, true);
+    }
+    if (this.network.active && this.network.isHost) {
+      this.network.sendFx('npc_shot', npc.snipeOrigin, hitPt);
+    }
+    this.zombies.damageZombie(targetZ.id, 46, {
+      hitZone: 'head',
+      hitPoint: hitPt,
+      knockDir: new THREE.Vector3(0, 0, 1),
+      knockForce: 0.55,
+      staggerSec: 0.35
+    });
   }
 
   startSoloGame() {
     if (this.network.room) this.network.leave();
+    this.ui.flashLoadingScreen('INICIANDO GRAVAÇÃO AXON-BC03...', 260);
     this.audio.unlock();
     this.buildWorldSession();
     this.state = 'PLAYING';
@@ -1150,11 +1721,17 @@ class ZombieSurvivalGame {
 
   startNetworkGame() {
     if (!this.network.room || this.network.room.phase !== 'playing') return;
+    this.ui.flashLoadingScreen('CONECTANDO AO ESQUADRÃO CO-OP...', 260);
     this.audio.unlock();
     this.network.active = true;
     this.buildWorldSession();
     if (!this.network.isHost) {
       this.zombies.remoteDamageHandler = (id, amount, opts) => this.network.sendHit(id, amount, opts);
+      this.combat.isRemoteClient = true;
+      this.environment.isRemoteClient = true;
+    } else {
+      this.combat.isRemoteClient = false;
+      this.environment.isRemoteClient = false;
     }
     this.state = 'PLAYING';
     this.modalOverlayOpen = false;
@@ -1194,6 +1771,8 @@ class ZombieSurvivalGame {
 
   quitToMenu() {
     if (this.network.room) this.network.leave();
+    this.clearPendingVoices();
+    this.audio.stopVoiceChannel();
     this.audio.setPlaying(false);
     this.state = 'MENU';
     this.modalOverlayOpen = false;
@@ -1240,9 +1819,18 @@ class ZombieSurvivalGame {
 
     if (this.state === 'PLAYING') {
       let combinedInteractables = this.cabin.interactables;
+      if (this.environment?.interactables?.length > 0) {
+        combinedInteractables = combinedInteractables.concat(this.environment.interactables);
+      }
       if (this.loot) combinedInteractables = combinedInteractables.concat(this.loot.interactables);
       if (this.combat && this.combat.trapInteractables.length > 0) {
         combinedInteractables = combinedInteractables.concat(this.combat.trapInteractables);
+      }
+      if (this.network.active) {
+        const downedPeers = this.network.getDownedInteractables();
+        if (downedPeers.length > 0) {
+          combinedInteractables = combinedInteractables.concat(downedPeers);
+        }
       }
 
       const prevBleeding = this.player.isBleeding;
@@ -1250,6 +1838,31 @@ class ZombieSurvivalGame {
       this.environment.update(dt, this.player.position);
       const cycleState = this.environment.getCycleState();
       this.cabin.update(dt, cycleState.isNight, cycleState.daylightFactor);
+      this.updateNpcOverwatch(dt, cycleState.isNight);
+
+      // Apos alguns minutos de partida (120s), surge fisicamente o Caderno de Paginas Rasgadas ao lado do Sargento Elias!
+      this.runPlaySeconds += dt;
+      if (
+        this.cabin &&
+        !this.cabin.eliasBookObj &&
+        (!this.network.active || this.network.isHost) &&
+        this.runPlaySeconds >= STORY_META.eliasBookSpawnSec
+      ) {
+        this.cabin.spawnEliasTornBook();
+        this.audio.sound('radio', this.cabin.survivorNpc?.worldPos);
+        this.audio.playVoice('elias_torn_book_spawn', {
+          channel: 'elias',
+          worldPos: this.cabin.survivorNpc?.worldPos
+        });
+        this.ui.showWaveBanner('📖 UM CADERNO RASGADO SURGIU AO LADO DO SARGENTO ELIAS NO SÓTÃO!', 5200);
+        this.ui.showToast(
+          '🎖 Sargento Elias: "Achei meu Caderno de Campo rasgado aqui no sótão! Suba para ler o trecho!"',
+          4600
+        );
+        this.network.syncObjectsNow();
+      }
+
+      if (this.scoreboardOpen) this.refreshScoreboardOverlay();
 
       const locTag = this.cabin.getLocationTag(this.player.position);
       // Gerador ligado recarrega bateria do jogador quando dentro da cabana!
@@ -1265,17 +1878,30 @@ class ZombieSurvivalGame {
           this.network.active ? [...this.network.peers.values()] : []
         );
       }
+      this.applyTornadoGameplayEffects(dt, locTag);
       if (this.combat) this.combat.update(dt);
       this.network.update(dt);
 
       const hpRatio = this.player.health / Math.max(1, this.player.maxHealth || 100);
+      const staminaRatio = this.player.stamina / Math.max(1, this.player.maxStamina || 100);
+      const isStormAudio =
+        cycleState.activeEvent === 'STORM' ||
+        cycleState.activeEvent === 'HEAVY_RAIN' ||
+        cycleState.activeEvent === 'TORNADO';
       this.audio.update(
         dt,
         this.camera,
         this.zombies.zombies,
         cycleState.isNight,
         hpRatio,
-        cycleState.activeEvent === 'STORM'
+        isStormAudio,
+        {
+          isBloodMoon: cycleState.activeEvent === 'BLOOD_MOON',
+          locationTag: locTag,
+          generatorRunning: Boolean(this.cabin.generator?.isRunning),
+          staminaRatio,
+          tornado: cycleState.tornado
+        }
       );
 
       if (!prevBleeding && this.player.isBleeding && !this.player.isDead) {
@@ -1301,6 +1927,10 @@ class ZombieSurvivalGame {
       });
     } else if (this.state === 'MENU') {
       // Camera de vigilancia crepuscular orbitando a cabana 3D iluminada no menu inicial
+      if (this.camera && Math.abs(this.camera.fov - (this.settings.fov || 76)) > 0.1) {
+        this.camera.fov = this.settings.fov || 76;
+        this.camera.updateProjectionMatrix();
+      }
       this.menuOrbitAngle += dt * 0.09;
       const r = 13.8;
       const cx = Math.sin(this.menuOrbitAngle) * r + 2.2;
@@ -1336,7 +1966,8 @@ class ZombieSurvivalGame {
       this.postfx.render(dt, this.player?.damageFlash || 0, {
         nightVision: Boolean(this.state === 'PLAYING' && this.player?.nightVisionOn),
         lowHealth: lowHealthFactor,
-        bloodMoon: isBloodMoon ? 1 : 0
+        bloodMoon: isBloodMoon ? 1 : 0,
+        scopeMode: this.state === 'PLAYING' ? this.player?.scopeProgress || 0 : 0
       });
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -1344,8 +1975,157 @@ class ZombieSurvivalGame {
 
     requestAnimationFrame((t) => this.loop(t));
   }
+
+  applyTornadoGameplayEffects(dt, locTag) {
+    const t = this.environment?.tornado;
+    const p = this.player;
+    if (!t || !p || p.isDead) return;
+
+    if (this.tornadoWindowWarnTimer > 0) {
+      this.tornadoWindowWarnTimer = Math.max(0, this.tornadoWindowWarnTimer - dt);
+    }
+
+    if (t.willSpawn && t.phase === 'FORMING' && t.formation >= 0.54 && !this.tornadoSkyWarned) {
+      this.tornadoSkyWarned = true;
+      this.audio.sound('thunder');
+      this.scheduleVoice(1500, 'radio_tornado_forming', {
+        channel: 'radio',
+        globalBroadcast: true
+      });
+      this.ui.showToast('☁ Supercélula girando acima das árvores... olhe para o céu!', 4800);
+    }
+
+    if (t.phase !== 'TOUCHDOWN') return;
+
+    if (this.zombies && (!this.network.active || this.network.isHost)) {
+      this.zombies.applyTornadoForces(t, dt);
+    }
+
+    // Rajadas violentas contra janelas e portas sem barricada quando o Tornado passa perto da Cabana
+    this.tornadoCabinGustTimer -= dt;
+    if (this.tornadoCabinGustTimer <= 0) {
+      this.tornadoCabinGustTimer = 3.1;
+      const cabinVortexDist = Math.hypot(t.x, t.z);
+      if (cabinVortexDist < 28.0 && this.cabin) {
+        this.audio.sound('wood_hit', new THREE.Vector3(0, 1.6, -4.8));
+        if (!this.network.active || this.network.isHost) {
+          const vulnerableWins = this.cabin.windows.filter(
+            (w) => !w.isOpen && (!w.barricade || w.barricade.planks.length === 0)
+          );
+          if (vulnerableWins.length > 0 && Math.random() < 0.42) {
+            const pickWin = vulnerableWins[Math.floor(Math.random() * vulnerableWins.length)];
+            this.cabin.setWindowOpen(pickWin, true);
+            this.audio.sound('window', pickWin.barricade?.worldPos);
+            this.network.syncObjectsNow();
+          }
+        }
+      }
+    }
+
+    // 1. Porão subterrâneo: abrigo 100% seguro contra sucção e estilhaços!
+    if (locTag === 'BASEMENT') {
+      p.screenShake = Math.max(p.screenShake, 0.06);
+      return;
+    }
+
+    // 2. Interior da Cabana / Sótão: seguro longe de aberturas destrancadas/sem tábuas
+    if (locTag !== 'FOREST') {
+      p.screenShake = Math.max(p.screenShake, 0.14);
+      p.tornadoCameraRoll = Math.sin(t.spinTime * 3.1) * 0.014;
+
+      let nearBreachPos = null;
+      if (this.cabin) {
+        for (const w of this.cabin.windows) {
+          if (w.isOpen && (!w.barricade || w.barricade.planks.length === 0) && w.barricade?.worldPos) {
+            const d = Math.hypot(
+              p.position.x - w.barricade.worldPos.x,
+              p.position.z - w.barricade.worldPos.z
+            );
+            if (d < 2.35 && Math.abs(p.position.y - (w.barricade.worldPos.y - 1.1)) < 1.8) {
+              nearBreachPos = w.barricade.worldPos;
+              break;
+            }
+          }
+        }
+        if (!nearBreachPos) {
+          for (const dObj of this.cabin.doors) {
+            if (dObj.isOpen && dObj.barricade && dObj.barricade.planks.length === 0 && dObj.barricade.worldPos) {
+              const d = Math.hypot(
+                p.position.x - dObj.barricade.worldPos.x,
+                p.position.z - dObj.barricade.worldPos.z
+              );
+              if (d < 2.35 && Math.abs(p.position.y) < 1.6) {
+                nearBreachPos = dObj.barricade.worldPos;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      if (nearBreachPos) {
+        const bx = nearBreachPos.x - p.position.x;
+        const bz = nearBreachPos.z - p.position.z;
+        const bLen = Math.max(0.01, Math.hypot(bx, bz));
+        p.tornadoPullX = (bx / bLen) * 1.75;
+        p.tornadoPullZ = (bz / bLen) * 1.75;
+        p.screenShake = Math.max(p.screenShake, 0.32);
+        p.takeDamage(4.5 * dt, { bypassInvuln: true, silentDot: true, source: 'tornado' });
+        if (this.tornadoWindowWarnTimer <= 0) {
+          this.tornadoWindowWarnTimer = 4.2;
+          this.audio.sound('tornado_debris_hit', nearBreachPos);
+          this.ui.showToast('⚠ Estilhaços entrando pela abertura! Feche/pregue tábuas ou desça ao Porão!', 3400);
+        }
+      }
+      return;
+    }
+
+    // 3. Ao ar livre na Floresta: sucção ciclônica em espiral, detritos voadores e núcleo mortal!
+    const dx = t.x - p.position.x;
+    const dz = t.z - p.position.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist >= 32.0) {
+      p.screenShake = Math.max(p.screenShake, 0.16);
+      p.tornadoCameraRoll = Math.sin(t.spinTime * 3.4) * 0.022;
+      return;
+    }
+
+    const invDist = 1 / Math.max(0.25, dist);
+    const nx = dx * invDist;
+    const nz = dz * invDist;
+    const tx = -nz;
+    const tz = nx;
+
+    const pullFactor = Math.max(0, Math.min(1, 1 - dist / 32.0));
+    const braceMult = p.isCrouching ? 0.72 : 1.0;
+    const pullSpeed = (1.45 + pullFactor * pullFactor * 7.35) * braceMult;
+
+    p.tornadoPullX = (nx * 0.74 + tx * 0.67) * pullSpeed;
+    p.tornadoPullZ = (nz * 0.74 + tz * 0.67) * pullSpeed;
+    p.screenShake = Math.max(p.screenShake, 0.22 + pullFactor * 0.72);
+    p.tornadoCameraRoll = Math.sin(t.spinTime * 6.5) * (0.035 + pullFactor * 0.11);
+
+    // Zona de estilhaços e galhos (< 15.5m)
+    if (dist < 15.5) {
+      this.tornadoDebrisHitTimer -= dt;
+      if (this.tornadoDebrisHitTimer <= 0) {
+        this.tornadoDebrisHitTimer = 0.95;
+        const debDmg = 6 + Math.round(pullFactor * 8);
+        this.audio.sound('tornado_debris_hit', p.position);
+        p.takeDamage(debDmg, { invulnSec: 0.35, source: 'tornado' });
+      }
+    }
+
+    // Núcleo letal do funil (< 6.8m): arranca o jogador do chão e tritura no vórtice!
+    if (dist < 6.8 && !p.isDead) {
+      p.velocityY = Math.min(8.8, p.velocityY + (23.5 + pullFactor * 11.5) * dt);
+      p.wasAirborne = true;
+      p.yaw += dt * 3.2;
+      p.takeDamage(28.0 * dt, { bypassInvuln: true, silentDot: true, source: 'tornado' });
+    }
+  }
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  new ZombieSurvivalGame();
+  window.__game = new ZombieSurvivalGame();
 });

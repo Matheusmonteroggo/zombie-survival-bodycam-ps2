@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { CONFIG, t } from './config.js';
-import { clamp } from './utils.js';
-import { ITEMS, createItemMesh3D } from './items.js';
-import { RagdollSystem } from './ragdoll.js';
+import { CONFIG, t } from './config.js?v=1.4.3';
+import { clamp } from './utils.js?v=1.4.3';
+import { ITEMS, createItemMesh3D } from './items.js?v=1.4.3';
+import { RagdollSystem } from './ragdoll.js?v=1.4.3';
 
 const FIREARM_ANIM_MAP = {
   pistol_9mm: { fire: 'pistol_fire', reload: 'pistol_reload' },
@@ -82,6 +82,9 @@ export class CombatSystem {
     this.onBloodSplash = null;
     this.onWeaponFired = null;
     this.onExplosion = null;
+    this.onTrapAction = null;
+    this.isRemoteClient = false;
+    this.nextTrapId = 1;
 
     // Materiais compartilhados de sangue arterial, tecido muscular, osso, faiscas e capsulas
     this.sharedMats = {
@@ -206,6 +209,7 @@ export class CombatSystem {
     }
 
     if (this.onSound) this.onSound('reload');
+    if (this.player.isScopeToggled) this.player.isScopeToggled = false;
     const reloadSpeed = this.perkModifiers?.actionSpeedMult || 1.0;
     this.reloadTimer = (def.reloadTime || 1.6) / reloadSpeed;
     this.reloadingSlotRef = slot;
@@ -229,14 +233,14 @@ export class CombatSystem {
     if (this.onInventoryChanged) this.onInventoryChanged();
   }
 
-  handlePrimaryAction(mode, fromAutoHold = false) {
-    if (this.player.isDead) return;
+  handlePrimaryAction(mode, fromAutoHold = false, isHeavy = false) {
+    if (this.player.isDead || this.player.isDowned) return;
     if (mode === 'ranged') {
       this.fireActiveWeapon(fromAutoHold);
     } else if (mode === 'throwable') {
       if (!fromAutoHold) this.throwActiveItem();
     } else {
-      this.performMeleeStrike();
+      this.performMeleeStrike(isHeavy);
     }
   }
 
@@ -263,9 +267,10 @@ export class CombatSystem {
     slot.loadedAmmo--;
     const isShotgun = slot.itemId === 'shotgun_12g';
     const isRifle = slot.itemId === 'hunting_rifle';
+    const isSmg = slot.itemId === 'smg_9mm';
 
     if (this.onSound) {
-      this.onSound(isShotgun ? 'shotgun' : isRifle ? 'rifle' : 'gunshot');
+      this.onSound(isShotgun ? 'shotgun' : isRifle ? 'rifle' : isSmg ? 'smg' : 'gunshot');
     }
     this.fireCooldown = def.fireRate || 0.25;
 
@@ -275,8 +280,15 @@ export class CombatSystem {
     }
     this.triggerMuzzleFlash(isShotgun || isRifle);
     this.spawnEjectedCasing(isShotgun);
+    if (slot.loaded <= 2 && this.onSound) {
+      this.onSound('low_ammo_ping');
+    }
+    const isScopedRifle = isRifle && (this.player.scopeProgress || 0) >= 0.65;
     if (this.onWeaponFired) {
-      this.onWeaponFired(isShotgun || isRifle ? 0.68 : 0.34);
+      this.onWeaponFired(isScopedRifle ? 0.42 : isShotgun || isRifle ? 0.68 : 0.34);
+    }
+    if (isScopedRifle) {
+      this.player.pitch = clamp(this.player.pitch + 0.018, -1.44, 1.44);
     }
 
     if (def.noiseRadius && this.zombieManager) {
@@ -284,7 +296,9 @@ export class CombatSystem {
     }
 
     const pellets = def.pellets || 1;
-    const spread = (def.spread || 0.01) * (this.perkModifiers?.spreadMult || 1.0);
+    const spread = isScopedRifle
+      ? 0
+      : (def.spread || 0.01) * (this.perkModifiers?.spreadMult || 1.0);
     const bulletDamage = Math.round(def.damage * (this.perkModifiers?.rangedDamageMult || 1.0));
     const range = def.range || 45;
     const pierceMax = def.pierce || 1;
@@ -318,6 +332,10 @@ export class CombatSystem {
         }
       }
 
+      if (p === 0 && this.onCheckFriendlyFire) {
+        this.onCheckFriendlyFire(this.raycaster, wallDist, bulletDamage);
+      }
+
       const zHits = this.raycaster.intersectObjects(this.zombieManager.hitboxMeshes, false);
       const hitZombieIds = new Set();
       let pierced = 0;
@@ -333,7 +351,7 @@ export class CombatSystem {
         const subZone = zh.object.userData.subZone || zone;
         const isLimbZone =
           zone === 'leftArm' || zone === 'rightArm' || zone === 'leftLeg' || zone === 'rightLeg';
-        const heavyBallistic = isRifle || (isShotgun && zh.distance < 9.5);
+        const heavyBallistic = isRifle || (isShotgun && zh.distance < 12.5);
 
         this.addImpactWound(zh, isShotgun || isRifle ? 'heavy' : 'bullet');
         const res = this.zombieManager.damageZombie(zId, bulletDamage, {
@@ -382,6 +400,9 @@ export class CombatSystem {
           .addScaledVector(upVec, -0.12)
           .addScaledVector(baseDir, 0.55);
         this.spawnBulletTracer(startPt, tracerEnd);
+        if (p === 0 && this.onCombatFx) {
+          this.onCombatFx('gunshot', startPt, tracerEnd, slot.itemId);
+        }
       }
     }
 
@@ -391,7 +412,7 @@ export class CombatSystem {
     if (this.onInventoryChanged) this.onInventoryChanged();
   }
 
-  performMeleeStrike() {
+  performMeleeStrike(isHeavy = false) {
     if (this.meleeCooldown > 0 || this.reloadTimer > 0) return;
 
     const slot = this.inventory.getActiveSlot();
@@ -401,12 +422,15 @@ export class CombatSystem {
     const isMachete = Boolean(slot && slot.itemId === 'machete');
     const isBlade = Boolean(slot && (isAxe || isMachete || slot.itemId === 'combat_knife'));
 
+    const heavyMult = isHeavy ? 1.68 : 1.0;
     const rawDamage = isMeleeWeapon ? def.zombieDamage || 25 : 16;
-    const damage = Math.round(rawDamage * (this.perkModifiers?.meleeDamageMult || 1.0));
-    const reach = isMeleeWeapon ? def.reach || 1.95 : 1.75;
-    const cooldown = isMeleeWeapon ? def.swingCooldown || 0.52 : 0.42;
+    const damage = Math.round(rawDamage * heavyMult * (this.perkModifiers?.meleeDamageMult || 1.0));
+    const reach = (isMeleeWeapon ? def.reach || 1.95 : 1.75) + (isHeavy ? 0.22 : 0);
+    const cooldown = (isMeleeWeapon ? def.swingCooldown || 0.52 : 0.42) * (isHeavy ? 1.28 : 1.0);
     const stamCost = Math.round(
-      (isMeleeWeapon ? def.staminaCost || 8 : 6) * (this.perkModifiers?.staminaCostMult || 1.0)
+      (isMeleeWeapon ? def.staminaCost || 8 : 6) *
+        (isHeavy ? 1.75 : 1.0) *
+        (this.perkModifiers?.staminaCostMult || 1.0)
     );
 
     if (this.player.stamina < stamCost * 0.5 && this.player.adrenalineTimer <= 0) {
@@ -419,8 +443,16 @@ export class CombatSystem {
     }
 
     this.player.triggerSwing();
-    if (this.onSound) this.onSound('melee');
-    this.zombieManager.notifyNoise(this.player.position, 7.5, 'melee');
+    if (isHeavy) {
+      this.player.screenShake = Math.max(this.player.screenShake, 0.28);
+    }
+    if (this.onSound) {
+      this.onSound('melee', null, isBlade ? 'blade' : isHeavy || isAxe ? 'heavy' : 'blunt');
+    }
+    if (this.onCombatFx) {
+      this.onCombatFx('melee', this.player.position, null, slot?.itemId || 'fists');
+    }
+    this.zombieManager.notifyNoise(this.player.position, isHeavy ? 10.5 : 7.5, 'melee');
 
     const camOrigin = new THREE.Vector3();
     this.camera.getWorldPosition(camOrigin);
@@ -433,6 +465,10 @@ export class CombatSystem {
     if (this.cabin.occluders.length > 0) {
       const wHits = this.raycaster.intersectObjects(this.cabin.occluders, false);
       if (wHits.length > 0) wallDist = wHits[0].distance;
+    }
+
+    if (this.onCheckFriendlyFire) {
+      this.onCheckFriendlyFire(this.raycaster, wallDist, damage);
     }
 
     const hitSet = new Set();
@@ -452,16 +488,19 @@ export class CombatSystem {
       const isLimb =
         zone === 'leftArm' || zone === 'rightArm' || zone === 'leftLeg' || zone === 'rightLeg';
       this.addImpactWound(zh, isBlade ? 'cut' : 'blunt');
+      const baseKnock = isAxe ? 0.92 : slot?.itemId === 'nail_bat' ? 0.78 : 0.58;
       const res = this.zombieManager.damageZombie(zId, damage, {
         hitZone: zone,
         subZone,
         allowLiveSever: isBlade,
-        canSever: isAxe || (isMachete && isLimb),
-        heavyHeadshot: isAxe && zone === 'head',
+        canSever: isAxe || (isMachete && isLimb) || (isHeavy && isBlade && isLimb),
+        heavyHeadshot: (isAxe || isHeavy) && zone === 'head',
         hitPoint: zh.point,
         knockDir: new THREE.Vector3(lookDir.x, 0, lookDir.z).normalize(),
-        knockForce: isAxe ? 0.92 : slot?.itemId === 'nail_bat' ? 0.78 : 0.58,
-        staggerSec: slot && (slot.itemId === 'hammer' || slot.itemId === 'nail_bat') ? 0.62 : 0.36
+        knockForce: baseKnock * (isHeavy ? 1.85 : 1.0),
+        staggerSec:
+          (slot && (slot.itemId === 'hammer' || slot.itemId === 'nail_bat') ? 0.62 : 0.36) *
+          (isHeavy ? 1.45 : 1.0)
       });
       if (res.hit) {
         hitAny = true;
@@ -536,14 +575,37 @@ export class CombatSystem {
     }
 
     this.player.playActionAnimation('trap_place', { itemId: trapId });
-    this.spawnTrapEntity(trapId, new THREE.Vector3(placeX, groundY, placeZ));
+    const trapPos = new THREE.Vector3(placeX, groundY, placeZ);
+    if (this.onSound) this.onSound('trap_arm', trapPos);
+    const placed = this.spawnTrapEntity(trapId, trapPos);
+    if (this.onTrapAction) {
+      this.onTrapAction('place', {
+        localTrap: placed,
+        trapType: trapId,
+        x: trapPos.x,
+        y: trapPos.y,
+        z: trapPos.z,
+        armed: true,
+        durability: placed.durability
+      });
+    } else if (this.onCombatFx) {
+      this.onCombatFx('trap', trapPos, null, trapId);
+    }
 
     if (this.onNotify) this.onNotify(t('trapPlaced', this.settings.language));
     if (this.onInventoryChanged) this.onInventoryChanged();
     return true;
   }
 
-  spawnTrapEntity(trapType, worldPos) {
+  spawnTrapEntity(trapType, worldPos, customOpts = null) {
+    if (customOpts?.id) {
+      const existing = this.placedTraps.find((tr) => tr.uid === customOpts.id);
+      if (existing) {
+        if (typeof customOpts.armed === 'boolean') this.setBearTrapArmed(existing, customOpts.armed);
+        if (Number.isFinite(customOpts.durability)) existing.durability = customOpts.durability;
+        return existing;
+      }
+    }
     const mesh = createItemMesh3D(trapType, this.textures);
     mesh.position.copy(worldPos);
     mesh.scale.setScalar(trapType === 'bear_trap' ? 1.15 : 1.08);
@@ -555,14 +617,20 @@ export class CombatSystem {
     });
 
     const trap = {
+      uid: customOpts?.id || `trap_local_${this.nextTrapId++}`,
       type: trapType,
       mesh,
       position: worldPos.clone(),
-      armed: true,
-      durability: trapType === 'spike_trap' ? 5 : 99,
+      armed: customOpts?.armed !== undefined ? Boolean(customOpts.armed) : true,
+      durability: Number.isFinite(customOpts?.durability)
+        ? customOpts.durability
+        : trapType === 'spike_trap'
+          ? 5
+          : 99,
       hitCooldown: 0,
       interactEntry: null
     };
+    this.setBearTrapArmed(trap, trap.armed);
 
     const interactEntry = {
       type: 'trap',
@@ -571,6 +639,14 @@ export class CombatSystem {
       onInteract: () => {
         if (trap.type === 'bear_trap' && !trap.armed) {
           this.setBearTrapArmed(trap, true);
+          if (this.onSound) this.onSound('trap_arm', trap.position);
+          if (this.onTrapAction) {
+            this.onTrapAction('state', {
+              id: trap.uid,
+              armed: true,
+              durability: trap.durability
+            });
+          }
           if (this.onNotify) this.onNotify(t('trapRearmed', this.settings.language));
         }
       }
@@ -593,11 +669,32 @@ export class CombatSystem {
 
   pickupPlacedTrap(trap) {
     if (!trap) return false;
+    if (this.onTrapAction && String(trap.uid).startsWith('trap_')) {
+      // Verifica espaco antes de pedir claim atomico no servidor
+      const activeCnt = this.inventory.hotbar.filter(Boolean).length;
+      const bagCnt = this.inventory.backpack.filter(Boolean).length;
+      const canStack =
+        this.inventory.hotbar.some((s) => s && s.itemId === trap.type && s.count < 4) ||
+        this.inventory.backpack.some((s) => s && s.itemId === trap.type && s.count < 4);
+      if (!canStack && activeCnt >= 6 && bagCnt >= 16) {
+        if (this.onNotify) this.onNotify(t('inventoryFull', this.settings.language));
+        return false;
+      }
+      this.onTrapAction('pickup', { id: trap.uid }, (ok) => {
+        if (!ok) return;
+        this.inventory.addItem(trap.type, 1);
+        if (this.onSound) this.onSound('pickup', trap.position);
+        this.removeTrapEntity(trap);
+        if (this.onInventoryChanged) this.onInventoryChanged();
+      });
+      return true;
+    }
     const res = this.inventory.addItem(trap.type, 1);
     if (res.added <= 0) {
       if (this.onNotify) this.onNotify(t('inventoryFull', this.settings.language));
       return false;
     }
+    if (this.onSound) this.onSound('pickup', trap.position);
     this.removeTrapEntity(trap);
     if (this.onInventoryChanged) this.onInventoryChanged();
     return true;
@@ -787,7 +884,9 @@ export class CombatSystem {
   // Jato arterial direcional + nevoa de impacto balistico + fragmentos quando critico
   spawnHitImpactFX(point, isFlesh, isCritical = false, direction = null) {
     const goreEnabled = this.settings.gore !== false;
-    if (this.onSound) this.onSound(isFlesh ? 'flesh' : 'impact', point);
+    if (this.onSound) {
+      this.onSound(isFlesh ? (isCritical ? 'headshot' : 'flesh') : 'impact', point);
+    }
 
     if (
       isFlesh &&
@@ -976,9 +1075,11 @@ export class CombatSystem {
     const rig = zombie.rig;
     const root = rig.root;
     this.fxGroup.add(root);
+    root.updateMatrixWorld(true);
 
     const forward = new THREE.Vector3(Math.sin(zombie.yaw), 0, Math.cos(zombie.yaw));
-    const impulse = deathInfo.knockDir || forward;
+    const rawImpulse = deathInfo.knockDir && deathInfo.knockDir.lengthSq() > 0.001 ? deathInfo.knockDir.clone().setY(0).normalize() : forward;
+    const impulse = rawImpulse;
     const fallSign = impulse.dot(forward) >= 0 ? 1 : -1;
     const pivots = [
       rig.leftArmPivot,
@@ -1001,7 +1102,7 @@ export class CombatSystem {
       startX: rig.bodyRig.rotation.x,
       startZ: rig.bodyRig.rotation.z,
       startY: rig.bodyRig.position.y,
-      velocity: impulse.clone().multiplyScalar(Math.min(2.1, (deathInfo.knockForce || 0.45) * 1.7)),
+      velocity: impulse.clone().multiplyScalar(Math.min(1.25, (deathInfo.knockForce || 0.38) * 1.05)),
       crawler: zombie.classKey === 'CRAWLER',
       radius: zombie.cfg.radius,
       bleedOnDeath: this.settings.gore !== false,
@@ -1038,6 +1139,14 @@ export class CombatSystem {
     const rig = corpse.rig;
     if (!rig.craniumGroup) return;
     rig.craniumGroup.visible = false;
+    // Garante que nenhum globo ocular ou adorno facial jamais fique flutuando no ar!
+    if (Array.isArray(rig.eyeballs)) {
+      for (const eye of rig.eyeballs) eye.visible = false;
+    }
+    if (rig.jawMesh) {
+      corpse.prevJawRotX = rig.jawMesh.rotation.x;
+      rig.jawMesh.rotation.x = 0.34;
+    }
 
     const goreCap = new THREE.Group();
     goreCap.position.set(0, 0.08, 0.01);
@@ -1057,23 +1166,30 @@ export class CombatSystem {
     if (this.onSound) this.onSound('bone', headWorld);
     const dir = deathInfo.knockDir || new THREE.Vector3(0, 0, 1);
 
-    // Fragmentos cranianos low-poly voando na direcao balistica
-    for (let i = 0; i < 6 && this.particles.length < CONFIG.MAX_GORE_PARTICLES; i++) {
+    // Fragmentos cranianos e oculares low-poly ejetados fisicamente na direcao balistica
+    for (let i = 0; i < 8 && this.particles.length < CONFIG.MAX_GORE_PARTICLES; i++) {
+      const isEyeChunk = i >= 6;
       const frag = new THREE.Mesh(
-        new THREE.TetrahedronGeometry(0.024 + Math.random() * 0.016),
-        i % 2 === 0 ? this.sharedMats.bone : this.sharedMats.blood
+        isEyeChunk
+          ? new THREE.SphereGeometry(0.015, 6, 5)
+          : new THREE.TetrahedronGeometry(0.024 + Math.random() * 0.016),
+        isEyeChunk
+          ? this.sharedMats.bone
+          : i % 2 === 0
+            ? this.sharedMats.bone
+            : this.sharedMats.blood
       );
       frag.position.copy(headWorld);
       this.fxGroup.add(frag);
       this.particles.push({
         mesh: frag,
         vel: new THREE.Vector3(
-          dir.x * 2.6 + (Math.random() - 0.5) * 2.4,
-          1.1 + Math.random() * 2.1,
-          dir.z * 2.6 + (Math.random() - 0.5) * 2.4
+          dir.x * (isEyeChunk ? 3.2 : 2.6) + (Math.random() - 0.5) * 2.4,
+          1.2 + Math.random() * 2.2,
+          dir.z * (isEyeChunk ? 3.2 : 2.6) + (Math.random() - 0.5) * 2.4
         ),
         life: 0.85 + Math.random() * 0.35,
-        leavesBlood: i % 2 !== 0
+        leavesBlood: !isEyeChunk && i % 2 !== 0
       });
     }
   }
@@ -1081,6 +1197,12 @@ export class CombatSystem {
   restoreHeadshotGore(corpse) {
     if (!corpse.headShattered) return;
     if (corpse.rig.craniumGroup) corpse.rig.craniumGroup.visible = true;
+    if (Array.isArray(corpse.rig.eyeballs)) {
+      for (const eye of corpse.rig.eyeballs) eye.visible = true;
+    }
+    if (corpse.rig.jawMesh && corpse.prevJawRotX !== undefined) {
+      corpse.rig.jawMesh.rotation.x = corpse.prevJawRotX;
+    }
     if (corpse.headShattered.parent) corpse.headShattered.parent.remove(corpse.headShattered);
     corpse.headShattered.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
@@ -1240,6 +1362,7 @@ export class CombatSystem {
   }
 
   updateTraps(dt) {
+    if (this.isRemoteClient) return;
     for (let i = this.placedTraps.length - 1; i >= 0; i--) {
       const trap = this.placedTraps[i];
       if (trap.hitCooldown > 0) trap.hitCooldown = Math.max(0, trap.hitCooldown - dt);
@@ -1252,14 +1375,24 @@ export class CombatSystem {
         if (d < 0.72 && dy < 0.85) {
           if (trap.type === 'bear_trap') {
             this.setBearTrapArmed(trap, false);
+            if (this.onSound) this.onSound('trap_snap', trap.position);
             this.spawnHitImpactFX(trap.position.clone().add(new THREE.Vector3(0, 0.35, 0)), true, true);
             const injury = this.woundNearestPart(z, trap.position, ['leftLeg', 'rightLeg'], 'heavy');
             this.zombieManager.trapZombie(z, 4.5, 115, { ...injury, allowLiveSever: true });
             this.zombieManager.notifyNoise(trap.position, 14.0, 'trap_snap');
+            if (this.onTrapAction) {
+              this.onTrapAction('state', {
+                id: trap.uid,
+                armed: false,
+                snapped: true,
+                durability: trap.durability
+              });
+            }
             break;
           } else if (trap.type === 'spike_trap' && trap.hitCooldown <= 0) {
             trap.hitCooldown = 0.75;
             trap.durability--;
+            if (this.onSound) this.onSound('wood_hit', trap.position);
             this.spawnHitImpactFX(trap.position.clone().add(new THREE.Vector3(0, 0.3, 0)), true, false);
             const injury = this.woundNearestPart(z, trap.position, ['leftLeg', 'rightLeg'], 'heavy');
             this.zombieManager.damageZombie(z.id, 52, {
@@ -1269,7 +1402,17 @@ export class CombatSystem {
               staggerSec: 0.45
             });
             if (trap.durability <= 0) {
+              if (this.onSound) this.onSound('wood_break', trap.position);
+              if (this.onTrapAction) {
+                this.onTrapAction('remove', { id: trap.uid, broken: true });
+              }
               this.removeTrapEntity(trap);
+            } else if (this.onTrapAction) {
+              this.onTrapAction('state', {
+                id: trap.uid,
+                armed: true,
+                durability: trap.durability
+              });
             }
             break;
           }
@@ -1416,17 +1559,36 @@ export class CombatSystem {
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
 
     const mesh = createItemMesh3D(itemId, this.textures);
-    mesh.position.copy(origin).addScaledVector(forward, 0.55);
+    const startPos = origin.clone().addScaledVector(forward, 0.55);
+    const throwVel = new THREE.Vector3(forward.x * 13.5, forward.y * 12.5 + 3.1, forward.z * 13.5);
+    mesh.position.copy(startPos);
     this.fxGroup.add(mesh);
 
+    const throwKind = def.throwKind || (itemId === 'molotov' ? 'molotov' : 'grenade');
     this.thrownProjectiles.push({
-      kind: def.throwKind || (itemId === 'molotov' ? 'molotov' : 'grenade'),
+      kind: throwKind,
       mesh,
-      vel: new THREE.Vector3(forward.x * 13.5, forward.y * 12.5 + 3.1, forward.z * 13.5),
+      vel: throwVel,
       fuse: itemId === 'molotov' ? 6.0 : 2.1,
       bounced: false
     });
+    if (this.onCombatFx) this.onCombatFx(throwKind, startPos, throwVel, itemId);
     return true;
+  }
+
+  spawnRemoteThrowable(itemId, startPos, velVec) {
+    const def = ITEMS[itemId];
+    if (!def) return;
+    const mesh = createItemMesh3D(itemId, this.textures);
+    mesh.position.copy(startPos);
+    this.fxGroup.add(mesh);
+    this.thrownProjectiles.push({
+      kind: def.throwKind || (itemId === 'molotov' ? 'molotov' : 'grenade'),
+      mesh,
+      vel: velVec.clone(),
+      fuse: itemId === 'molotov' ? 6.0 : 2.1,
+      bounced: false
+    });
   }
 
   igniteFireZone(worldPos) {

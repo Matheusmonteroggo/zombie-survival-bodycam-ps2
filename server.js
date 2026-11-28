@@ -20,12 +20,16 @@ const io = new Server(server, {
 app.disable('x-powered-by');
 app.set('etag', false);
 
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
-  res.setHeader('Surrogate-Control', 'no-store');
+  if (req.path.startsWith('/assets/audio/')) {
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+  } else {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.setHeader('Surrogate-Control', 'no-store');
+  }
   next();
 });
 
@@ -44,21 +48,32 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     stage: 6,
-    version: '0.8.0',
+    version: '1.4.3',
     features: [
+      'hunting-rifle-mil-dot-optical-scope-variable-zoom-and-hold-breath',
+      'native-ptbr-radio-142-8-and-dra-helena-voices-with-silent-bodycam-operator',
+      '83-real-audio-assets-ambient-loops-3d-sfx-and-ptbr-voices',
+      'rare-match-seeded-sky-forming-supercell-and-f4-tornado-climax',
+      'heavy-headshot-skull-shatter-zero-floating-eyes-fix',
+      'wind-slanted-downpour-and-weather-stealth-muffling',
+      'old-well-hydration-fireplace-warmth-and-adrenaline-second-wind-shove',
+      'smooth-velocity-knockback-zero-teleport-ragdolls',
+      'articulated-ps2-3d-models-for-sargento-elias-and-coop-squad',
+      '6-piece-torn-page-story-puzzle-and-radio-142-8-dossier-ending',
+      'platinum-trophy-100pct-completionist-and-platinum-ghost-skin',
       'unique-per-item-1st-person-animations',
-      '7-sculpted-anatomical-zombie-classes',
+      '7-sculpted-anatomical-zombie-classes-and-window-climb',
       'localized-limb-damage-live-amputation-and-crawler-collapse',
       'socket-locked-cone-twist-ragdoll-physics',
-      'balanced-progressive-night-waves-and-shove',
-      'firearms-melee-molotov-grenade-and-traps',
+      'light-and-charged-heavy-melee-attacks',
+      'barbed-wire-barricades-and-quick-barricade-key-b',
+      'survivor-npc-sargento-elias-trade-and-night-overwatch',
       'diesel-generator-military-radio-and-supply-drops',
       'dynamic-storm-blood-moon-and-blackout-events',
-      'xp-levels-perks-lore-diaries-and-achievements',
-      'diegetic-bodycam-fisheye-ir-nightvision-and-game-hud',
-      'cooperative-rooms-and-host-simulation'
+      'diegetic-bodycam-fisheye-ir-nightvision-and-ps2-loading',
+      'full-8p-coop-lobby-settings-revive-ff-scoreboard-and-host-migration'
     ],
-    mode: 'stage-6-complete',
+    mode: 'v1.4.1-native-ptbr-voices-silent-player',
     uptime: Math.round(process.uptime())
   });
 });
@@ -74,5 +89,5 @@ app.get('*', (_req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[BODYCAM-PS2 v0.8.0] Servidor iniciado sem cache em http://${HOST}:${PORT}`);
+  console.log(`[BODYCAM-PS2 v1.4.3] Servidor iniciado sem cache em http://${HOST}:${PORT}`);
 });

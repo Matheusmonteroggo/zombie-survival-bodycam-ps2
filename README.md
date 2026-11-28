@@ -1,70 +1,201 @@
-# Sobrevivência Zumbi — BODYCAM PS2
+# NOITE NA MATA — BODYCAM SURVIVAL HORROR (PS2 EDITION) `v1.4.3`
 
-Jogo solo com uma primeira implementação cooperativa online, floresta e cabana procedurais. Os modelos, as texturas e o áudio do jogo são gerados por código; Three.js e Cannon ES são servidos pelo próprio servidor do jogo.
+Jogo 3D de terror e sobrevivência em primeira pessoa para navegador (**WebGL / Three.js + Física Ragdoll Cannon-es + Co-op Online Socket.IO**), combinando **estética low-poly de PlayStation 2** (texturas pixeladas procedurais `nearest-neighbor`, neblina densa, scanlines CRT) com **imersão claustrofóbica de câmera corporal (Bodycam AXON)** (distorção fisheye barrel, aberração cromática, ruído VHS, glitch de impacto e Visão Noturna Infravermelha `[N]`).
 
-## Como executar
+---
 
-Requer Node.js 18 ou superior; depois de instalar as dependências, não é necessário acessar uma CDN.
+## Sumário
 
-```sh
+1. [Destaques da Edição Completa `v1.4.3` (100% GDD + Co-op Total)](#1-destaques-da-edição-completa-v143-100-gdd--co-op-total)
+2. [Como Instalar e Rodar Localmente](#2-como-instalar-e-rodar-localmente)
+3. [Como Fazer Deploy (Produção / Nuvem)](#3-como-fazer-deploy-produção--nuvem)
+4. [Controles do Jogo](#4-controles-do-jogo)
+5. [Arquitetura do Projeto](#5-arquitetura-do-projeto)
+6. [Como Personalizar (Itens, Inimigos, Ondas e Mapa)](#6-como-personalizar-itens-inimigos-ondas-e-mapa)
+7. [Créditos e Licenças](#7-créditos-e-licenças)
+
+---
+
+## 1. Destaques da Edição Completa `v1.4.3` (100% GDD + Co-op Total)
+
+- **Pacote de Áudio Real & Vozes PT-BR (`v1.4.x`):**
+  - **83 arquivos de áudio reais** versionados em `public/assets/audio/`: 6 loops ambientes contínuos, 38+ SFX e vozes dubladas em português para o rádio militar VHF 142.8 MHz, o Sargento Elias e os diários de Lore.
+  - **Motor híbrido sample + procedural:** o jogo carrega os arquivos reais quando presentes e mantém o sintetizador Web Audio como fallback automático; o operador da bodycam permanece 100% silencioso.
+  - **Rifle de Caça .308 com luneta Mil-Dot:** zoom variável, respiração segurada com `Shift` e malha 1ª pessoa oculta durante a mira.
+- **Clima Extremo & Física de Impacto (`v1.2.x` / `v1.3.x`):**
+  - **Supercélula com tornado F4** formado por seed da partida, chuva inclinada pelo vento, muffling de furtividade e sucção de zumbis ao ar livre.
+  - **Knockback suave sem teleporte**, ragdolls estáveis, headshot pesado com destruição craniana e zero olhos/boca flutuantes.
+  - **Poço Antigo (hidratação), Lareira (calor) e Adrenalina Second-Wind Shove** integrados ao metabolismo do sobrevivente.
+- **Física de Colisões Orientadas (OBB) & Hitboxes Completas (`v1.1.0`):**
+  - Sistema híbrido **AABB + OBB rotacionado + Cilindros** para jogador, ragdolls Cannon-es, projéteis e malha de navegação `NavGrid` dos zumbis.
+  - Colisores dinâmicos nas **janelas** (folha superior fixa sempre sólida; folha inferior bloqueia quando fechada ou barricada e libera passagem agachada quando aberta) e **folhas de porta orientadas (OBB)** sem caixas fantasmas diagonais.
+  - Hitboxes e oclusores completos para fundações de pedra, telhado/empenas do sótão, corrimãos diagonais, muretas do porão, móveis, carro abandonado, barraca, fogueira, 42 troncos caídos, baús de saque e caixotes de suprimento aéreo.
+- **Paisagem Sonora Contínua & 38+ Efeitos Sonoros Procedurais (`v1.1.0`):**
+  - **5 camadas ambientais contínuas** com compressor dinâmico master: vento orgânico com rajadas LFO, farfalhar de copas / chuva torrencial, sub-drone atmosférico PS2 (noturno / Lua de Sangue), **lareira 3D crepitando** e **gerador diesel 3D** espacializados na cabana.
+  - **Sons dinâmicos do mundo:** pássaros e corvos diurnos, grilos, corujas, galhos estalando na mata à noite, rangidos estruturais de madeira dentro da cabana, respiração ofegante e batimentos cardíacos em vida crítica.
+  - **Mais de 38 SFX procedurais:** passos por superfície (`madeira`, `pedra`, `grama/terra`), pulo `[Espaço]` e pouso, tiros distintos (`9mm`, `SMG`, `Cal.12` com pump-action, `.308`), headshot visceral, lâmina/contusão pesada, armadilhas armando/disparando, estilhaçar de vidro, pé-de-cabra, arame farpado, sirene de onda e carrilhão do amanhecer.
+- **Replicação Multiplayer 100% via Servidor (`v1.1.0`):**
+  - O servidor (`server/rooms.js`) persiste e sincroniza **absolutamente tudo**: portas, trancas, janelas, barricadas + arame farpado, **interruptores de luz**, **gerador + combustível**, **rádio militar**, **estado/trocas do Sargento Elias**, **itens descartados no chão (`[G]`)**, **armadilhas plantadas/disparadas/recolhidas sem duplicação**, **suprimentos aéreos**, **armas 3D nas mãos dos aliados + animação de corrida/mira**, tracers/sons 3D de tiros, projéteis ácidos do Cuspidor e restauração completa em reconexão (`room:rejoin` / `game:sync`).
+
+- **Ciclo Dia/Noite Tático:** 5 minutos de Dia para explorar, saquear e fortificar + 10 minutos de Noite de escuridão extrema com ondas progressivas (ou modo infinito pós-amanhecer).
+- **Cabana de 3 Níveis + Floresta Procedural com Seed:** Térreo mobiliado, Sótão com vigia e Porão escuro, cercados por POIs florestais (Carro Abandonado, Barraco de Suprimentos, Acampamento Destruído, Torre de Vigia, Poço Antigo).
+- **Fortificação & Arame Farpado:** Portas trancáveis, janelas interativas, até 5 tábuas por abertura (`[Segure E]` ou atalho `[B]`), reparo com martelo + pregos e reforço de **Arame Farpado (`barbed_wire`)** que reduz dano sofrido e fere/atordoa infectados atacantes.
+- **Combate Visceral & Gore Anatômico Low-Poly:**
+  - Armas brancas (**Faca Tática, Martelo, Pé-de-Cabra, Bastão com Pregos, Facão, Machado de Incêndio**) com **Ataque Leve (clique rápido)** e **Ataque Pesado Carregado (segurar clique >= 0.36s)** + Empurrão Tático `[V]`.
+  - Armas de fogo (**Pistola 9mm, Submetralhadora 9mm automática, Espingarda Cal.12, Rifle de Caça .308**), Arremessáveis (**Coquetel Molotov** com fogo em área e **Granada de Fragmentação**) e Armadilhas (**Armadilha de Urso** e **Estacas**).
+  - Dano localizado por membro (cabeça, tronco, braços, pernas), **amputação em combate com zumbis vivos caindo para rastejar** e física **Ragdoll `cannon-es`** articulada na morte.
+- **7 Classes de Infectados + Escalada de Janelas:** Andarilho (`WALKER`), Corredor (`RUNNER`), Rastejante (`CRAWLER`), Brutamontes Chefe (`BRUTE`), Gritador (`SCREAMER`), Cuspidor Ácido (`SPITTER`) e Espreitador Camuflado (`STALKER`), com pathfinding A*, sentidos de visão/audição/luz e animação procedural de **escalada sobre peitoris de janela**.
+- **Gerador Diesel, Rádio Militar & Eventos Dinâmicos:** Tempestade Elétrica com relâmpagos, Lua de Sangue, Apagão na Cabana e Queda de Suprimentos Aéreos com paraquedas e sinalizador.
+- **NPC Sobrevivente Interativo (`Sargento Elias`):** Guarda florestal ferido no sótão da cabana que entrega suprimentos diários, troca `2x Sucata` ou `2x Tábua` por munição pesada + Molotov e dispara tiros de cobertura pela janela durante a noite.
+- **Progressão Persistente (`[K]`):** Níveis/XP, 6 Perks evoluíveis, 4 **Uniformes / Skins Desbloqueáveis** (refletidos nas luvas/mangas em 1ª pessoa e no modelo 3D Co-op), 5 Diários de Lore espalhados pelo mapa e 8 Conquistas, além de 4 Dificuldades (`Explorador`, `Sobrevivente`, `Pesadelo`, `Hardcore` com permadeath).
+- **Multiplayer Cooperativo Online (até 8 Jogadores):** Salas por código de 6 caracteres + senha opcional, configurações de lobby do Host (`Dificuldade`, `Fogo Amigo`, `Gore`), **sistema de Abatido e Reanimar Aliados (`[Segure E]`)**, **Placar Tático `[Tab]`** (abates, mortes, revives, status, ping em tempo real), chat de rádio `[Enter]`, sincronização de mundo/zumbis/portas/barricadas/arame farpado/gerador/eventos e **migração automática de Host** em caso de queda inesperada.
+
+---
+
+## 2. Como Instalar e Rodar Localmente
+
+### Pré-requisitos
+- **Node.js `>= 18.0.0`** e `npm`
+- Navegador moderno com suporte a **WebGL** e **Web Audio API** (Chrome, Edge, Firefox, Brave ou Safari)
+
+### Passo a passo
+```bash
+# 1. Entre na pasta do projeto
+cd zombie-survival
+
+# 2. Instale as dependências
+npm install
+
+# 3. Inicie o servidor HTTP + WebSocket (Socket.IO)
 npm start
 ```
 
-Se `node_modules` ainda não existir, o `npm start` instala as dependências automaticamente antes de subir o servidor. Para instalar manualmente, use `npm install`.
+Abra no navegador:
+```text
+http://localhost:3000
+```
 
-Abra `http://localhost:3000`. Na prévia do Arena, compartilhe a URL pública da prévia com os outros jogadores; `localhost` de outra pessoa não aponta para seu computador. Fora da prévia, outros computadores precisam acessar o endereço público ou de rede do servidor. O áudio é ativado ao iniciar a partida.
-
-## Cooperativo (etapa 5 inicial)
-
-1. Todos acessam o mesmo servidor e escolhem **Multiplayer cooperativo**.
-2. Uma pessoa digita nome e senha opcional e clica em **Criar sala**. Compartilhe o código de seis caracteres e a senha separadamente.
-3. Os demais informam nome, código e senha e clicam em **Entrar por código**. Há espaço para até oito jogadores.
-4. Todos clicam em **Marcar pronto**; o anfitrião inicia. Cada um clica em **Entrar no jogo** para capturar o mouse.
-5. No jogo, Enter abre o chat; o botão **Voltar ao jogo** fecha-o. T inicia votação para anoitecer, aprovada quando todos os jogadores conectados e vivos votam.
-
-A sala, a ocupação, as reivindicações dos itens iniciais e as votações são mantidas pelo servidor. Jogadores, zumbis, ciclo de tempo, portas, janelas e barricadas são sincronizados. Para evitar coleta parcial inconsistente, é necessário espaço para a pilha ou todo o conteúdo do caixote. Uma desconexão breve tenta recuperar a sessão por até 30 segundos; sair do host encerra a sala. O preset Médio é usado por todos na partida cooperativa para gerar o mesmo mundo.
-
-### Limitações importantes do cooperativo
-
-Esta é uma **implementação inicial, não toda a especificação multiplayer do GDD**. A IA, as ondas e a simulação de zumbis rodam no navegador do anfitrião; o servidor retransmite e valida parte das mensagens, mas **não é autoritativo para a física, inventários ou combate**. Não é um sistema seguro contra trapaça. Quando o host pausa, morre, perde a conexão ou deixa a página, a simulação pode parar; não há migração de host. A reconexão cobre interrupções do socket na mesma página, não restaura uma sessão depois de recarregar a página. Armadilhas, projéteis ácidos, efeitos de tiro e objetos descartados não são completamente sincronizados; descarte manual está desativado no cooperativo. Não há fogo amigo, ressurreição, dificuldade compartilhada, configuração de gore da sala, entrada tardia nem seleção de modo. Senhas são mantidas em memória no servidor; use HTTPS em rede pública. O solo continua independente das salas.
-
-## Gore e controles
-
-Com gore ativado, acertos criam feridas por região, gotas e poças; impactos próximos podem sujar a câmera. Uma machadada **letal** na cabeça ou membro pode separar somente a região atingida. Desligar o gore remove feridas e manchas e restaura os membros separados. Os cadáveres usam corpos rígidos e articulações Cannon ES, incluindo cotovelos e joelhos; membros separados recebem impulso e sangram por alguns segundos. A física considera uma aproximação local de pisos, aberturas, rampas, paredes, troncos e terreno. Para limitar o custo, só os oito cadáveres mais recentes mantêm física ativa; os demais conservam sua última pose. As articulações são simplificadas, não há colisão entre os próprios membros ou cadáveres, o terreno é amostrado em blocos e as colisões locais não acompanham alterações posteriores em portas e barricadas. A física dos cadáveres é visual e não é sincronizada entre jogadores.
-
-WASD movimenta, mouse olha, Shift corre, Ctrl/C agacha, E interage, F liga a lanterna, R recarrega, 1–6 selecionam slots, B constrói, T vota/pula para a noite, I/Tab abre o inventário e Escape pausa. Volume, efeitos de lente, head-bob e gore são configuráveis.
-
-## Testes
-
-```sh
+### Executar a suíte automatizada de testes
+```bash
 npm test
 ```
 
-Os testes incluem quatro clientes Socket.IO reais para salas, senha, prontidão, chat/protocolo, voto, coleta e reconexão; um controlador cliente simulado para replicação de zumbis e dano; gore localizado, limites de efeitos, desligamento do gore, ragdoll e limpeza da física, modelos e ciclo noturno. O teste do compositor não renderiza WebGL; módulos de teste do Node podem exibir um aviso experimental. Não substituem um teste visual completo em navegadores e conexões reais.
+---
 
-## Deploy no Fly.io
+## 3. Como Fazer Deploy (Produção / Nuvem)
 
-O projeto inclui `Dockerfile` e `fly.toml` prontos para o Fly.io, com a máquina primária em São Paulo (`gru`).
+O projeto é um servidor Node.js único (`server.js`) que serve tanto os arquivos estáticos de `public/` (e módulos `three` / `cannon-es`) quanto o servidor **Socket.IO** na mesma porta (`process.env.PORT || 3000`).
 
-```sh
-fly launch --no-deploy
-fly deploy
+### Render / Railway / Fly.io / Heroku
+1. Suba o repositório contendo `package.json`, `server.js`, `server/` e `public/`.
+2. Configure:
+   - **Build Command:** `npm install`
+   - **Start Command:** `npm start`
+   - **Variáveis de Ambiente (opcionais):** `PORT=3000`, `HOST=0.0.0.0`
+3. Ative **WebSockets** (habilitado por padrão no Render, Railway e Fly.io) para suporte ao modo Cooperativo.
+
+### VPS Linux com PM2 + Nginx
+```bash
+npm ci --omit=dev
+PORT=3000 HOST=0.0.0.0 pm2 start server.js --name bodycam-ps2
+```
+No Nginx, encaminhe `/` e `/socket.io/` com `proxy_http_version 1.1`, `Upgrade $http_upgrade` e `Connection "upgrade"`.
+
+---
+
+## 4. Controles do Jogo
+
+| Tecla / Botão | Ação |
+| --- | --- |
+| `W` `A` `S` `D` | Movimentar |
+| `Mouse` | Olhar / Mirar (câmera peitoral Bodycam) |
+| `Shift Esquerdo` | Correr (consome Stamina e emite ruído) |
+| `C` ou `Ctrl Esquerdo` | Agachar (modo furtivo silencioso) |
+| `Espaço` | Pular |
+| `Clique Esquerdo` (rápido) | Disparar arma / Arremessar / **Golpe Corpo-a-Corpo Leve** |
+| `Clique Esquerdo` (segurar >= 0.36s) | **Golpe Corpo-a-Corpo Pesado Carregado** (+68% dano, +alcance, amputação) |
+| `Clique Direito` / `Q` | Usar consumível ativo ou posicionar armadilha |
+| `B` | **Atalho Rápido de Barricada:** pregar tábua, instalar Arame Farpado ou reparar |
+| `V` | Empurrão Tático (afasta infectados próximos) |
+| `R` | Recarregar arma / Reparar barricada / Trocar pilha da lanterna |
+| `F` | Ligar / Desligar Lanterna |
+| `N` | Ligar / Desligar **Visão Noturna Infravermelha (IR)** |
+| `E` (toque rápido) | Coletar item, abrir porta/janela, falar/negociar com **Sargento Elias**, usar Gerador, Rádio, Lâmpadas, Cama ou Notas |
+| `E` (segurar) | Pregar tábua, trancar/destrancar porta, vasculhar baú ou **Reanimar Aliado Abatido** |
+| `X` (segurar) | Arrancar tábua de uma barricada |
+| `1` – `6` / `Scroll` | Selecionar slot do Cinturão Rápido (Hotbar) |
+| `G` | Largar item equipado no chão |
+| `I` (ou `Tab` no Solo) | Abrir / Fechar Mochila de Inventário |
+| `Tab` (segurar no Co-op) ou `F1` | Exibir **Placar Tático em Tempo Real** (Kills, Mortes, Revives, Status, Ping) |
+| `K` | Abrir **Habilidades (Perks), Uniformes (Skins), Diários e Conquistas** |
+| `T` | Avançar o Dia direto para o Anoitecer (votação no Co-op) |
+| `Enter` | Abrir Chat de Rádio no modo Cooperativo |
+| `Esc` / `P` | Menu de Pausa |
+
+---
+
+## 5. Arquitetura do Projeto
+
+```text
+zombie-survival/
+├── server.js                 # Servidor Express + Socket.IO + endpoint /api/health
+├── server/
+│   └── rooms.js              # Salas Co-op (até 8p), settings do host, placar, revive, FF e migração de host
+├── public/
+│   ├── index.html            # HUD Bodycam OSD, Tela PS2 de Loading, Placar [Tab] e Modais
+│   ├── style.css             # Estilização tática CRT/PS2 sem dependências externas
+│   ├── assets/audio/         # 83 samples reais: loops ambientes, SFX 3D e vozes PT-BR
+│   └── js/
+│       ├── main.js           # Loop principal, orquestração de estados, NPC Vigia e eventos globais
+│       ├── config.js         # Constantes de gameplay, presets gráficos PS2 e dicionário i18n (pt-BR / en)
+│       ├── utils.js          # PRNG com seed, texturas procedurais PS2 nearest-neighbor e colisão AABB
+│       ├── world.js          # Cabana 3D (Térreo/Sótão/Porão), portas, janelas, barricadas c/ arame e NPC Elias
+│       ├── environment.js    # Floresta procedural, POIs, iluminação Dia/Noite e eventos climáticos
+│       ├── player.js         # Câmera Bodycam, metabolismo, animações 1ª pessoa, golpe pesado e estado abatido
+│       ├── items.js          # Catálogo de itens, malhas 3D procedurais, ícones 32x32 e skins nas luvas/mangas
+│       ├── inventory.js      # Mochila por slots/peso, pilha, divisão e cinturão rápido (1–6)
+│       ├── loot.js           # Spawns garantidos e procedurais por zona + queda aérea de suprimentos
+│       ├── zombies.js        # 7 classes low-poly articuladas, IA A*, escalada de janela e amputação viva
+│       ├── combat.js         # Balística raycast, golpes leves/pesados, gore, ragdoll cannon-es, fogo e granadas
+│       ├── progression.js    # XP/Níveis, Perks, Uniformes/Skins, Diários de Lore, Conquistas e Dificuldades
+│       ├── postfx.js         # Pipeline GLSL Bodycam (fisheye, aberração cromática, grão VHS, IR noturno)
+│       ├── audio.js          # Motor híbrido (samples reais + síntese Web Audio), posicional 3D e vozes PT-BR
+│       ├── network.js        # Cliente Socket.IO Co-op, interpolação de aliados 3D, revive, FF e placar
+│       └── ui.js             # Gerenciador de HUD diegético, inventário, abas [K], loading e placar
+├── scripts/check-deps.cjs    # Auto-instala dependências no primeiro npm start
+├── Dockerfile                # Imagem Node 22 Alpine para deploy
+├── render.yaml / fly.toml    # Blueprints de deploy (Render / Fly.io)
+└── tests/                    # Testes automatizados (Node test runner + JSDOM + Socket.IO)
 ```
 
-A aplicação fica em `https://zombie-survival-bodycam-ps2.fly.dev`. O health check usa `GET /api/health`; a máquina é suspensa quando fica ociosa e acorda na primeira conexão.
+---
 
-## Deploy no Render
+## 6. Como Personalizar (Itens, Inimigos, Ondas e Mapa)
 
-O repositório inclui `render.yaml`, um Blueprint pronto para o Render.
+### Adicionar um Novo Item ou Arma (`public/js/items.js` & `public/js/loot.js`)
+1. Adicione a definição em `ITEMS` dentro de `public/js/items.js` informando `id`, `namePt`, `nameEn`, `category`, `type` (`melee`, `ranged`, `throwable`, `trap`, `consumable`, `material`), `rarity`, `weight` e atributos de combate/efeito.
+2. Em `createItemMesh3D(itemId, textures)` e `generateItemIcons()`, adicione o modelo low-poly 3D e o ícone 2D de `32x32`.
+3. Inclua o `id` nas tabelas `ZONE_LOOT_POOLS` de `public/js/loot.js`.
 
-1. No painel do Render, clique em **New +** e escolha **Blueprint**.
-2. Conecte o repositório `Matheusmonteroggo/zombie-survival-bodycam-ps2` e selecione a branch `main`.
-3. Confirme o serviço `zombie-survival-bodycam-ps2` (plano Free, região Ohio) e clique em **Apply**.
-4. O Render executa `npm ci` e inicia com `npm start`; a porta é injetada pela variável `PORT`.
-5. O health check usa `GET /api/health`. A URL pública fica no formato `https://zombie-survival-bodycam-ps2.onrender.com` (o Render acrescenta um sufixo se o nome já estiver em uso).
+### Ajustar ou Criar Classes de Zumbis (`public/js/zombies.js`)
+1. Edite `ZOMBIE_CLASSES` no topo de `public/js/zombies.js` (`hp`, `speed`, `damage`, `attackRange`, `sightRange`, `hearingMult`, `scale`, `palette`).
+2. Para alterar a composição e quantidade das ondas noturnas, ajuste `startNextWave()` em `public/js/zombies.js` ou os multiplicadores de dificuldade em `DIFFICULTIES` (`public/js/progression.js`).
 
-Cada push na branch `main` dispara um novo deploy. No plano Free o serviço hiberna após alguns minutos sem acesso e leva alguns segundos para acordar; WebSockets são suportados, então o cooperativo funciona normalmente.
+### Alterar Duração do Dia/Noite, Mapa e POIs (`public/js/config.js` & `public/js/environment.js`)
+- Em `public/js/config.js`, ajuste `DAY_DURATION` (padrão `300`s) e `NIGHT_DURATION` (padrão `600`s), limites de tábuas (`MAX_BARRICADE_PLANKS`) e taxas de metabolismo.
+- Em `public/js/environment.js`, adicione novos pontos de interesse em `buildPointsOfInterest()` usando `this.collision.addBox(...)` para colisão automática e `this.loot.registerZone(...)` para gerar loot no local.
 
-## Pendências em relação ao GDD
+### Adicionar Novas Skins ou Perks (`public/js/progression.js`)
+- Adicione entradas em `SKINS` (`sleeveHex`, `cuffHex`, `gloveHex`, `isUnlocked(data)`) ou `PERKS` em `public/js/progression.js`; a interface `[K]` e o modelo 3D em 1ª/3ª pessoa carregam automaticamente.
 
-Esta versão ainda **não implementa todo o GDD**. Além das limitações cooperativas acima, faltam NPCs, progressão persistente entre partidas (XP, níveis, perks, conquistas e diários ficam apenas na sessão do navegador) e a seleção de skins. O modo solo ainda utiliza o servidor local para servir os arquivos; não funciona abrindo o HTML diretamente. Áudio e gore são procedurais e estilizados, não gravações ou simulação anatômica realista.
+---
+
+## 7. Créditos e Licenças
+
+- **Código, Shaders GLSL, Modelos Low-Poly Procedurais, Texturas Pixeladas e Síntese de Áudio:** Desenvolvidos originalmente para o projeto *Noite na Mata — Bodycam PS2*.
+- **Pacote de Vozes e SFX Reais:** Produzido para este projeto com ElevenLabs e versionado em `public/assets/audio/` (consulte `ELEVENLABS_AUDIO_PACK_GUIDE.md` para regenerar o pacote).
+- **Bibliotecas Open-Source utilizadas:**
+  - [Three.js](https://threejs.org/) — Licença MIT
+  - [cannon-es](https://github.com/pmndrs/cannon-es) — Licença MIT
+  - [Express](https://expressjs.com/) — Licença MIT
+  - [Socket.IO](https://socket.io/) — Licença MIT

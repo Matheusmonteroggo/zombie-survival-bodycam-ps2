@@ -342,6 +342,7 @@ export function jitterGeometry(geometry, amount = 0.04, rng = null) {
 export class CollisionSystem {
   constructor() {
     this.boxes = [];
+    this.obbs = [];
     this.cylinders = [];
     this.floors = [];
     this.ramps = [];
@@ -367,8 +368,29 @@ export class CollisionSystem {
     );
   }
 
-  addCylinder(x, z, r, minY = -2, maxY = 8) {
-    const cyl = { x, z, r, minY, maxY, active: true };
+  addOrientedBox(cx, cy, cz, sx, sy, sz, rotY = 0, tag = 'solid') {
+    if (Math.abs(rotY) < 1e-4) {
+      return this.addCenteredBox(cx, cy, cz, sx, sy, sz, tag);
+    }
+    const obb = {
+      cx,
+      cz,
+      hx: sx * 0.5,
+      hz: sz * 0.5,
+      minY: cy - sy * 0.5,
+      maxY: cy + sy * 0.5,
+      rotY,
+      cos: Math.cos(rotY),
+      sin: Math.sin(rotY),
+      active: true,
+      tag
+    };
+    this.obbs.push(obb);
+    return obb;
+  }
+
+  addCylinder(x, z, r, minY = -2, maxY = 8, tag = 'cylinder') {
+    const cyl = { x, z, r, minY, maxY, active: true, tag };
     this.cylinders.push(cyl);
     return cyl;
   }
@@ -429,11 +451,23 @@ export class CollisionSystem {
         return false;
       }
     }
+    for (let i = 0; i < this.obbs.length; i++) {
+      const o = this.obbs[i];
+      if (!o.active) continue;
+      if (o.maxY <= checkMinY || o.minY >= checkMaxY) continue;
+      const rx = x - o.cx;
+      const rz = z - o.cz;
+      const lx = rx * o.cos - rz * o.sin;
+      const lz = rx * o.sin + rz * o.cos;
+      if (Math.abs(lx) < o.hx + radius && Math.abs(lz) < o.hz + radius) {
+        return false;
+      }
+    }
     return true;
   }
 
   resolveHorizontal(pos, radius, footY, height) {
-    const bodyMinY = footY + 0.40;
+    const bodyMinY = footY + 0.28;
     const bodyMaxY = footY + height;
 
     for (let i = 0; i < this.boxes.length; i++) {
@@ -464,6 +498,46 @@ export class CollisionSystem {
           else if (minPen === penBack) pos.z = b.minZ - radius;
           else pos.z = b.maxZ + radius;
         }
+      }
+    }
+
+    for (let i = 0; i < this.obbs.length; i++) {
+      const o = this.obbs[i];
+      if (!o.active) continue;
+      if (o.maxY <= bodyMinY || o.minY >= bodyMaxY) continue;
+
+      // Em Three.js rotation.y = rotY: world = (lx*cos + lz*sin, -lx*sin + lz*cos)
+      // Inversa (world -> local): lx = rx*cos - rz*sin, lz = rx*sin + rz*cos
+      const rx = pos.x - o.cx;
+      const rz = pos.z - o.cz;
+      const lx = rx * o.cos - rz * o.sin;
+      const lz = rx * o.sin + rz * o.cos;
+
+      const clX = clamp(lx, -o.hx, o.hx);
+      const clZ = clamp(lz, -o.hz, o.hz);
+      const dx = lx - clX;
+      const dz = lz - clZ;
+      const distSq = dx * dx + dz * dz;
+
+      if (distSq < radius * radius) {
+        let pushLX = 0;
+        let pushLZ = 0;
+        if (distSq > 1e-6) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist;
+          pushLX = (dx / dist) * push;
+          pushLZ = (dz / dist) * push;
+        } else {
+          const penX = o.hx - Math.abs(lx);
+          const penZ = o.hz - Math.abs(lz);
+          if (penX < penZ) {
+            pushLX = (lx < 0 ? -1 : 1) * (penX + radius);
+          } else {
+            pushLZ = (lz < 0 ? -1 : 1) * (penZ + radius);
+          }
+        }
+        pos.x += pushLX * o.cos + pushLZ * o.sin;
+        pos.z += -pushLX * o.sin + pushLZ * o.cos;
       }
     }
 
