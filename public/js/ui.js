@@ -1,6 +1,6 @@
-import { CONFIG, I18N, saveSettings } from './config.js?v=1.4.3';
-import { formatTimeMMSS } from './utils.js?v=1.4.3';
-import { ITEMS, RARITY_TIERS, generateItemIcons } from './items.js?v=1.4.3';
+import { CONFIG, I18N, saveSettings } from './config.js?v=1.5.3';
+import { formatTimeMMSS } from './utils.js?v=1.5.3';
+import { ITEMS, RARITY_TIERS, generateItemIcons } from './items.js?v=1.5.3';
 import {
   DIFFICULTIES,
   PERKS,
@@ -9,7 +9,7 @@ import {
   STORY_META,
   ACHIEVEMENTS,
   SKINS
-} from './progression.js?v=1.4.3';
+} from './progression.js?v=1.5.3';
 
 export class UIManager {
   constructor(settings, handlers, progression = null) {
@@ -200,6 +200,10 @@ export class UIManager {
       chkGore: document.getElementById('chk-gore'),
       chkFps: document.getElementById('chk-fps'),
       inpSeed: document.getElementById('inp-seed'),
+      selMobileMode: document.getElementById('sel-mobile-mode'),
+      rngTouchSens: document.getElementById('rng-touch-sens'),
+      lblTouchSensVal: document.getElementById('lbl-touch-sens-val'),
+      chkTouchInvert: document.getElementById('chk-touch-invert'),
       btnSaveSettings: document.getElementById('btn-save-settings'),
 
       btnCloseControls: document.getElementById('btn-close-controls'),
@@ -425,6 +429,12 @@ export class UIManager {
       this.el.lblFovVal.textContent = this.el.rngFov.value;
     });
 
+    if (this.el.rngTouchSens && this.el.lblTouchSensVal) {
+      this.el.rngTouchSens.addEventListener('input', () => {
+        this.el.lblTouchSensVal.textContent = Number(this.el.rngTouchSens.value).toFixed(1);
+      });
+    }
+
     this.el.btnSaveSettings.addEventListener('click', () => {
       this.settings.preset = this.el.selPreset.value;
       this.settings.mouseSensitivity = Number(this.el.rngSens.value);
@@ -436,6 +446,9 @@ export class UIManager {
       this.settings.gore = this.el.chkGore.checked;
       this.settings.showFps = this.el.chkFps.checked;
       this.settings.seed = this.el.inpSeed.value.trim();
+      if (this.el.selMobileMode) this.settings.mobileMode = this.el.selMobileMode.value;
+      if (this.el.rngTouchSens) this.settings.touchSensitivity = Number(this.el.rngTouchSens.value);
+      if (this.el.chkTouchInvert) this.settings.touchInvertY = this.el.chkTouchInvert.checked;
 
       saveSettings(this.settings);
       this.applyTranslations();
@@ -553,6 +566,17 @@ export class UIManager {
     this.el.chkGore.checked = Boolean(this.settings.gore);
     this.el.chkFps.checked = Boolean(this.settings.showFps);
     this.el.inpSeed.value = this.settings.seed || '';
+    if (this.el.selMobileMode) {
+      this.el.selMobileMode.value = this.settings.mobileMode || 'auto';
+    }
+    if (this.el.rngTouchSens && this.el.lblTouchSensVal) {
+      const ts = Number(this.settings.touchSensitivity || 1.0);
+      this.el.rngTouchSens.value = String(ts);
+      this.el.lblTouchSensVal.textContent = ts.toFixed(1);
+    }
+    if (this.el.chkTouchInvert) {
+      this.el.chkTouchInvert.checked = Boolean(this.settings.touchInvertY);
+    }
   }
 
   applyTranslations() {
@@ -1019,7 +1043,23 @@ export class UIManager {
     }
 
     if (onClick) cell.addEventListener('click', onClick);
-    if (onDblClick) cell.addEventListener('dblclick', onDblClick);
+    if (onDblClick) {
+      cell.addEventListener('dblclick', onDblClick);
+      let lastTapTime = 0;
+      cell.addEventListener(
+        'touchend',
+        () => {
+          const now = performance.now();
+          if (now - lastTapTime < 340) {
+            onDblClick();
+            lastTapTime = 0;
+          } else {
+            lastTapTime = now;
+          }
+        },
+        { passive: true }
+      );
+    }
     return cell;
   }
 
@@ -1031,8 +1071,21 @@ export class UIManager {
         keyHint: i + 1,
         isHotbar: true,
         isActive: inventory.activeHotbarIndex === i,
-        onClick: () => inventory.selectHotbar(i)
+        onClick: () => {
+          if (document.body.classList.contains('hud-editing')) return;
+          inventory.selectHotbar(i);
+        }
       });
+      dom.addEventListener(
+        'touchstart',
+        (e) => {
+          if (document.body.classList.contains('hud-editing')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          inventory.selectHotbar(i);
+        },
+        { passive: false }
+      );
       this.el.hudHotbar.appendChild(dom);
     }
 
@@ -1145,12 +1198,12 @@ export class UIManager {
 
   showCredits() {
     this.hideAllModals();
-    this.el.infoTag.textContent = 'ARQUIVO TÉCNICO // BUILD 1.4.3 (LUNETA MIL-DOT DO RIFLE + VOZES PT-BR NATIVAS)';
+    this.el.infoTag.textContent = 'ARQUIVO TÉCNICO // BUILD 1.5.3 (EDIÇÃO MOBILE 2-DEDOS + HUD CUSTOMIZÁVEL + LUNETA MIL-DOT)';
     this.el.infoTitle.textContent = 'NOITE NA MATA — BODYCAM PS2';
     this.el.infoBody.innerHTML =
       `<div><strong>Engine 3D:</strong> Three.js + Cannon-es Ragdoll + GLSL Bodycam Fisheye/IR Pipeline</div>` +
-      `<div><strong>Áudio &amp; Dublagem PT-BR:</strong> 83 bancos reais (6 loops contínuos, 55 SFX táticos/terror, Rádio Militar 142.8 MHz e Dra. Helena regravados com vozes PT-BR nativas realistas, Sargento Elias 3D no sótão e Operador Bodycam 100% silencioso)</div>` +
-      `<div><strong>Edição v1.4.3:</strong> Mira Óptica Mil-Dot do Rifle de Caça (.308) com zoom variável 2.5x–6.0x, Prender Respiração [Shift] e lente IR verde-fósforo, Poço d'Água interativo, Supercélula &amp; Tornado F4.</div>`;
+      `<div><strong>Áudio &amp; Dublagem PT-BR:</strong> 83 bancos reais (6 loops contínuos, 55 SFX táticos/terror, Rádio Militar 142.8 MHz e Dra. Helena com vozes PT-BR nativas realistas, Sargento Elias 3D no sótão e Operador Bodycam 100% silencioso)</div>` +
+      `<div><strong>Edição v1.5.3 (Mobile &amp; Desktop):</strong> Analógico virtual flutuante com Auto-Sprint, HUD ergonômica para 2 dedos (mirar arrastando enquanto atira/carrega golpe), Editor Interativo de HUD (posição, tamanho, opacidade e presets), Tela Cheia &amp; adaptação dinâmica de resolução mobile, Luneta Mil-Dot 2.5x–6.0x e Tornado F4.</div>`;
     this.el.infoModal.classList.remove('hidden');
   }
 
@@ -1484,7 +1537,10 @@ export class UIManager {
         `◉ ${lvlMap[lightExposure.levelKey]} (+${lightExposure.bonusPercent}%) • LUZES ${lightExposure.activeCount}/${lightExposure.totalCount}`;
     }
 
-    this.el.pointerHint.classList.toggle('hidden', player.isPointerLocked || player.inventoryOpen);
+    this.el.pointerHint.classList.toggle(
+      'hidden',
+      player.isPointerLocked || player.inventoryOpen || player.mobileTouchActive
+    );
 
     const focus = player.focusedInteractable;
     if (!focus || player.inventoryOpen) {
@@ -1651,12 +1707,18 @@ export class UIManager {
         this.el.promptSub.textContent = subParts.join(' • ');
       } else if (d.isLocked && !d.isOpen) {
         this.el.promptText.textContent = `${doorName}: ${this.t('promptLockedDoor')}`;
-        this.el.promptSub.textContent = '';
+        const curHp = Math.max(0, Math.ceil(d.lockHp ?? CONFIG.LOCKED_DOOR_MAX_HP));
+        const maxHp = d.maxLockHp || CONFIG.LOCKED_DOOR_MAX_HP;
+        this.el.promptSub.textContent = `${this.t('doorIntegrityLabel')}: ${curHp} / ${maxHp} HP`;
       } else {
         const actionTxt = d.isOpen ? this.t('promptCloseDoor') : this.t('promptOpenDoor');
         this.el.promptText.textContent = `${actionTxt} ${doorName}`;
         const lockHint = d.isLocked ? this.t('promptUnlockHint') : this.t('promptLockHint');
-        this.el.promptSub.textContent = lockHint;
+        const curHp = Math.max(0, Math.ceil(d.lockHp ?? CONFIG.LOCKED_DOOR_MAX_HP));
+        const maxHp = d.maxLockHp || CONFIG.LOCKED_DOOR_MAX_HP;
+        this.el.promptSub.textContent = !d.isOpen
+          ? `${lockHint} • ${curHp}/${maxHp} HP`
+          : lockHint;
       }
     } else if (focus.type === 'lamp') {
       this.el.barricadeBox.classList.add('hidden');

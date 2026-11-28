@@ -1,19 +1,20 @@
 import * as THREE from 'three';
-import { CONFIG, loadSettings } from './config.js?v=1.4.3';
-import { SeededRNG, createPS2TextureLibrary, CollisionSystem } from './utils.js?v=1.4.3';
-import { ITEMS, applyOperativeSkinToHands } from './items.js?v=1.4.3';
-import { InventorySystem } from './inventory.js?v=1.4.3';
-import { LootManager } from './loot.js?v=1.4.3';
-import { CabinWorld } from './world.js?v=1.4.3';
-import { ForestEnvironment } from './environment.js?v=1.4.3';
-import { PlayerController } from './player.js?v=1.4.3';
-import { ZombieManager } from './zombies.js?v=1.4.3';
-import { CombatSystem } from './combat.js?v=1.4.3';
-import { UIManager } from './ui.js?v=1.4.3';
-import { GameAudio } from './audio.js?v=1.4.3';
-import { BodycamPostFX } from './postfx.js?v=1.4.3';
-import { NetworkManager } from './network.js?v=1.4.3';
-import { DIFFICULTIES, ACHIEVEMENTS, STORY_META, ProgressionSystem } from './progression.js?v=1.4.3';
+import { CONFIG, loadSettings } from './config.js?v=1.5.3';
+import { SeededRNG, createPS2TextureLibrary, CollisionSystem } from './utils.js?v=1.5.3';
+import { ITEMS, applyOperativeSkinToHands } from './items.js?v=1.5.3';
+import { InventorySystem } from './inventory.js?v=1.5.3';
+import { LootManager } from './loot.js?v=1.5.3';
+import { CabinWorld } from './world.js?v=1.5.3';
+import { ForestEnvironment } from './environment.js?v=1.5.3';
+import { PlayerController } from './player.js?v=1.5.3';
+import { ZombieManager } from './zombies.js?v=1.5.3';
+import { CombatSystem } from './combat.js?v=1.5.3';
+import { UIManager } from './ui.js?v=1.5.3';
+import { GameAudio } from './audio.js?v=1.5.3';
+import { BodycamPostFX } from './postfx.js?v=1.5.3';
+import { NetworkManager } from './network.js?v=1.5.3';
+import { DIFFICULTIES, ACHIEVEMENTS, STORY_META, ProgressionSystem } from './progression.js?v=1.5.3';
+import { MobileTouchController } from './mobile.js?v=1.5.3';
 
 class ZombieSurvivalGame {
   constructor() {
@@ -134,6 +135,7 @@ class ZombieSurvivalGame {
     this.network = new NetworkManager(this);
     this.ui.setLoadingProgress(75, 'CONSTRUINDO CABANA & FLORESTA PROCEDURAL...');
     this.buildWorldSession();
+    this.mobile = new MobileTouchController(this);
     this.applyRuntimeSettings();
     this.bindGlobalKeys();
     this.ui.hideLoadingScreen();
@@ -457,6 +459,9 @@ class ZombieSurvivalGame {
 
     this.syncProgressionModifiers(true);
     this.wireStage3Callbacks();
+    if (this.network?.initSceneLightPool) {
+      this.network.initSceneLightPool(this.scene);
+    }
     this.postfx = new BodycamPostFX(this.renderer, this.scene, this.camera);
 
     this.itemsLootedCount = 0;
@@ -464,6 +469,54 @@ class ZombieSurvivalGame {
     this.deathModalScheduled = false;
     this.giveStarterLoadout();
     this.handleResize();
+    this.prewarmWorldShadersAndTextures();
+  }
+
+  prewarmWorldShadersAndTextures() {
+    if (!this.renderer || !this.scene || !this.camera) return;
+    try {
+      // 1. Pre-sobe todas as texturas procedurais CanvasTexture para a VRAM durante a tela de carregamento
+      if (this.textures && typeof this.renderer.initTexture === 'function') {
+        for (const tex of Object.values(this.textures)) {
+          if (tex && tex.isTexture) this.renderer.initTexture(tex);
+        }
+      }
+
+      // 2. Pre-compila 100% dos programas GLSL (Cabana + Floresta + Zumbis + Gore + Combate + Todas as Luzes permanentes!)
+      const prewarmGroup = new THREE.Group();
+      const dummyGeom = new THREE.BoxGeometry(0.01, 0.01, 0.01);
+      const matsToWarm = new Set();
+
+      if (this.zombies?.sharedMaterials) {
+        for (const clsMats of Object.values(this.zombies.sharedMaterials)) {
+          for (const m of Object.values(clsMats)) {
+            if (m && m.isMaterial) matsToWarm.add(m);
+            if (m?.map && typeof this.renderer.initTexture === 'function') {
+              this.renderer.initTexture(m.map);
+            }
+          }
+        }
+      }
+      if (this.combat?.sharedMats) {
+        for (const m of Object.values(this.combat.sharedMats)) {
+          if (m && m.isMaterial) matsToWarm.add(m);
+        }
+      }
+
+      for (const mat of matsToWarm) {
+        const dm = new THREE.Mesh(dummyGeom, mat);
+        dm.frustumCulled = false;
+        prewarmGroup.add(dm);
+      }
+      prewarmGroup.position.set(0, 1.5, 0);
+      this.scene.add(prewarmGroup);
+      this.scene.updateMatrixWorld(true);
+      this.renderer.compile(this.scene, this.camera);
+      this.scene.remove(prewarmGroup);
+      dummyGeom.dispose();
+    } catch (_err) {
+      // Fallback seguro em ambientes headless sem WebGL completo
+    }
   }
 
   getCardinalFromOrigin(x, z) {
@@ -554,26 +607,43 @@ class ZombieSurvivalGame {
     };
 
     this.zombies.onBarricadeAttacked = (res) => {
-      if (res && res.worldPos && this.loot) {
-        this.loot.spawnWoodSplinters(res.worldPos, res.destroyedPlank ? 12 : 4);
+      if (
+        res &&
+        res.worldPos &&
+        this.loot &&
+        (res.hitBarricade || res.hitLockedDoor || res.brokeWindow)
+      ) {
+        this.loot.spawnWoodSplinters(
+          res.worldPos,
+          res.destroyedPlank || res.brokeLock ? 14 : 4
+        );
       }
       if (res && res.worldPos) {
         if (res.brokeWindow) {
           this.audio.sound('glass_break', res.worldPos);
-        } else if (res.destroyedPlank || res.brokeLock) {
+        } else if (res.brokeLock) {
+          this.audio.sound('door_locked_breach', res.worldPos);
+        } else if (res.hitLockedDoor) {
+          this.audio.sound('door_locked_hit', res.worldPos);
+        } else if (res.destroyedPlank) {
           this.audio.sound('wood_break', res.worldPos);
+        } else if (res.openedUnlockedDoor) {
+          this.audio.sound('door', res.worldPos);
         } else {
           this.audio.sound('wood_hit', res.worldPos);
         }
         if (this.network.active && this.network.isHost) {
           this.network.sendFx('barricade_hit', res.worldPos, null, '', {
-            destroyed: Boolean(res.destroyedPlank || res.brokeLock)
+            destroyed: Boolean(res.destroyedPlank || res.brokeLock),
+            lockedDoor: Boolean(res.hitLockedDoor)
           });
           this.network.syncObjectsNow();
         }
       }
       if (res && res.destroyedPlank) {
         this.ui.showToast(this.ui.t('notifyPlankBroken'), 2400);
+      } else if (res && res.brokeLock) {
+        this.ui.showToast(this.ui.t('notifyDoorBreached'), 2800);
       }
     };
 
@@ -1536,12 +1606,18 @@ class ZombieSurvivalGame {
   }
 
   applyRuntimeSettings() {
+    if (this.mobile) {
+      this.mobile.syncMobileMode();
+      this.mobile.syncFullscreenButtons();
+    }
     const preset = this.getPreset();
     if (this.camera) {
       this.camera.fov = this.settings.fov || 76;
       this.camera.far = preset.drawDistance;
       this.camera.updateProjectionMatrix();
     }
+    const maxDpr = this.mobile?.isActive ? 1.25 : 2.0;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.shadowMap.enabled = Boolean(preset.shadows);
     if (this.combat) this.combat.syncGoreSetting();
     this.audio.setVolume();
@@ -1551,8 +1627,12 @@ class ZombieSurvivalGame {
   }
 
   handleResize() {
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
+    const vv = window.visualViewport;
+    const w = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
+    const h = Math.max(1, Math.round(vv ? vv.height : window.innerHeight));
+    const maxDpr = this.mobile?.isActive ? 1.25 : 2.0;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+
     const scale = this.getPreset().renderScale;
     const renderW = Math.max(240, Math.floor(w * scale));
     const renderH = Math.max(135, Math.floor(h * scale));
@@ -1567,6 +1647,7 @@ class ZombieSurvivalGame {
 
   openInventory() {
     if (this.state !== 'PLAYING' || this.player.inventoryOpen || this.player.isDead) return;
+    if (this.mobile) this.mobile.resetAllTouches();
     this.player.inventoryOpen = true;
     this.wasLockedDuringPlay = false;
     this.player.unlockPointer();
@@ -1747,6 +1828,7 @@ class ZombieSurvivalGame {
 
   pauseGame() {
     if (this.state !== 'PLAYING' || this.player.isDead) return;
+    if (this.mobile) this.mobile.resetAllTouches();
     this.player.inventoryOpen = false;
     this.modalOverlayOpen = false;
     this.state = 'PAUSED';
@@ -1770,6 +1852,7 @@ class ZombieSurvivalGame {
   }
 
   quitToMenu() {
+    if (this.mobile) this.mobile.resetAllTouches();
     if (this.network.room) this.network.leave();
     this.clearPendingVoices();
     this.audio.stopVoiceChannel();
@@ -1925,6 +2008,7 @@ class ZombieSurvivalGame {
         fps: this.fpsSmooth,
         lightExposure
       });
+      if (this.mobile) this.mobile.updateHUD();
     } else if (this.state === 'MENU') {
       // Camera de vigilancia crepuscular orbitando a cabana 3D iluminada no menu inicial
       if (this.camera && Math.abs(this.camera.fov - (this.settings.fov || 76)) > 0.1) {
@@ -1948,11 +2032,15 @@ class ZombieSurvivalGame {
     }
 
     this.bloodCameraTime = Math.max(0, this.bloodCameraTime - dt);
-    const bloodOverlay = document.getElementById('blood-camera-overlay');
-    if (bloodOverlay) {
-      bloodOverlay.style.opacity = String(
-        this.settings.gore !== false ? Math.min(0.8, this.bloodCameraTime / 2) : 0
-      );
+    if (!this._bloodOverlayEl) {
+      this._bloodOverlayEl = document.getElementById('blood-camera-overlay');
+    }
+    if (this._bloodOverlayEl) {
+      const nextBloodOp = this.settings.gore !== false ? Math.min(0.8, this.bloodCameraTime / 2) : 0;
+      if (this._lastBloodOpacity !== nextBloodOp) {
+        this._lastBloodOpacity = nextBloodOp;
+        this._bloodOverlayEl.style.opacity = String(nextBloodOp);
+      }
     }
 
     const maxHp = this.player?.maxHealth || 100;

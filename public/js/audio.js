@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp } from './utils.js?v=1.4.3';
+import { clamp } from './utils.js?v=1.5.3';
 
 export const ELEVENLABS_AUDIO_MANIFEST = {
   // 6 Camadas Contínuas de Ambiência (Seamless Loops)
@@ -45,6 +45,8 @@ export const ELEVENLABS_AUDIO_MANIFEST = {
   dawn_chime: './assets/audio/sfx/dawn_chime.mp3',
   well_water_draw: './assets/audio/sfx/well_water_draw.mp3',
   door_creak: './assets/audio/sfx/door_creak.mp3',
+  door_locked_hit: './assets/audio/sfx/door_locked_hit.mp3',
+  door_locked_breach: './assets/audio/sfx/door_locked_breach.mp3',
   window_slide: './assets/audio/sfx/window_slide.mp3',
   glass_break: './assets/audio/sfx/glass_break.mp3',
   hammer_nail: './assets/audio/sfx/hammer_nail.mp3',
@@ -100,7 +102,7 @@ export const ELEVENLABS_AUDIO_MANIFEST = {
   frag_elias_confession: './assets/audio/voices/lore/frag_elias_confession.mp3'
 };
 
-// Engine Híbrida ElevenLabs + Web Audio API 3D v1.4.3:
+// Engine Híbrida ElevenLabs + Web Audio API 3D v1.4.4:
 // - 93 bancos reais gerados via ElevenLabs (6 loops contínuos, 55 SFX táticos/terror e 32 dublagens PT-BR)
 // - Cadeia de filtro VHF Walkie-Talkie 142.8 MHz em tempo real para transmissões de rádio + espacialização 3D HRTF/equalpower
 // - Fallback procedural instantâneo para carregamento assíncrono zero-bloqueio e compatibilidade total com testes Node
@@ -420,7 +422,7 @@ export class GameAudio {
         const idx = cursor++;
         const [key, url] = entries[idx];
         try {
-          const res = await fetch(`${url}?v=1.4.3`);
+          const res = await fetch(`${url}?v=1.5.3`);
           if (!res.ok) continue;
           const arr = await res.arrayBuffer();
           if (!arr || arr.byteLength < 256) continue;
@@ -520,6 +522,8 @@ export class GameAudio {
       }
       case 'breath': return { key: 'breath_exhausted', vol: 0.48, jitter: 0.04 };
       case 'door': return { key: 'door_creak', vol: 0.72, jitter: 0.05 };
+      case 'door_locked_hit': return { key: 'door_locked_hit', vol: 0.92, jitter: 0.06 };
+      case 'door_locked_breach': return { key: 'door_locked_breach', vol: 0.98, jitter: 0.04 };
       case 'window': return { key: 'window_slide', vol: 0.68, jitter: 0.05 };
       case 'glass_break': return { key: 'glass_break', vol: 0.88, jitter: 0.05 };
       case 'switch':
@@ -625,7 +629,7 @@ export class GameAudio {
       // Se ainda estiver baixando o .mp3 na abertura, busca sob demanda e toca assim que decodificar!
       const url = ELEVENLABS_AUDIO_MANIFEST[voiceKey];
       if (url && typeof fetch === 'function' && typeof this.ctx.decodeAudioData === 'function') {
-        fetch(`${url}?v=1.4.3`)
+        fetch(`${url}?v=1.5.3`)
           .then((r) => (r.ok ? r.arrayBuffer() : null))
           .then((ab) => (ab ? this.ctx.decodeAudioData(ab.slice(0)) : null))
           .then((decoded) => {
@@ -958,10 +962,23 @@ export class GameAudio {
         this.tone('triangle', 145 * pitchJitter, 54, 0.12, 0.36, dest);
         break;
 
+      case 'door_locked_hit':
+        this.burst(0.16, 410 * pitchJitter, 0.62, dest, 'lowpass', 0, 0.85, true);
+        this.tone('triangle', 112 * pitchJitter, 42, 0.17, 0.52, dest);
+        this.tone('square', 980 * pitchJitter, 620, 0.05, 0.18, dest, 0.03);
+        break;
+
       case 'wood_break':
         this.burst(0.24, 980 * pitchJitter, 0.58, dest, 'bandpass', 0, 0.85);
         this.burst(0.18, 2100, 0.34, dest, 'bandpass', 0.03, 1.3);
         this.tone('sawtooth', 195, 52, 0.22, 0.42, dest);
+        break;
+
+      case 'door_locked_breach':
+        this.burst(0.32, 760 * pitchJitter, 0.78, dest, 'bandpass', 0, 0.80, true);
+        this.burst(0.24, 2350, 0.48, dest, 'bandpass', 0.02, 1.35);
+        this.tone('sawtooth', 165, 38, 0.30, 0.58, dest);
+        this.tone('square', 1320, 420, 0.09, 0.26, dest, 0.04);
         break;
 
       case 'wire':

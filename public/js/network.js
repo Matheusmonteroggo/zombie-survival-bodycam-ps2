@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { ZOMBIE_CLASSES } from './zombies.js?v=1.4.3';
-import { SKINS } from './progression.js?v=1.4.3';
-import { ITEMS, createItemMesh3D } from './items.js?v=1.4.3';
+import { ZOMBIE_CLASSES } from './zombies.js?v=1.5.3';
+import { SKINS } from './progression.js?v=1.5.3';
+import { ITEMS, createItemMesh3D } from './items.js?v=1.5.3';
 
 // Co-op completo replicado via servidor (v1.1.0):
 // Sala ate 8 jogadores, configuracoes de lobby do host, migracao automatica de host, reviver aliados, fogo amigo, placar [Tab] com ping,
@@ -21,8 +21,12 @@ export class NetworkManager {
     this.pingTimer = 0;
     this.lastRtt = 0;
     this.objects = new Map();
+    this.objectRevs = new Map();
+    this.pendingObjectAcks = new Set();
     this.pendingWindows = new Map();
     this.pendingClaims = new Set();
+    this.peerLightPool = [];
+    this._tmpLightPos = new THREE.Vector3();
 
     const ids = [
       'modal',
@@ -403,8 +407,15 @@ export class NetworkManager {
     }
 
     if (fx.kind === 'barricade_hit') {
-      this.game.loot?.spawnWoodSplinters?.(pos, fx.destroyed ? 12 : 4);
-      this.game.audio?.sound?.(fx.destroyed ? 'wood_break' : 'wood_hit', pos);
+      this.game.loot?.spawnWoodSplinters?.(pos, fx.destroyed ? 14 : 4);
+      const sfxName = fx.lockedDoor
+        ? fx.destroyed
+          ? 'door_locked_breach'
+          : 'door_locked_hit'
+        : fx.destroyed
+          ? 'wood_break'
+          : 'wood_hit';
+      this.game.audio?.sound?.(sfxName, pos);
       return;
     }
 
@@ -646,9 +657,25 @@ export class NetworkManager {
     this.el['chat-input'].value = '';
   }
 
+  initSceneLightPool(scene) {
+    this.peerLightPool = [];
+    if (!scene) return;
+    // Pool fixo de 2 PointLights permanentes (visible=true, intensity=0) para lanternas/disparos de aliados Co-op:
+    // evita adicionar/remover luzes quando aliados entram/saem da sala (zero recompilacao de shaders GLSL!)
+    for (let i = 0; i < 2; i++) {
+      const pl = new THREE.PointLight(0xfff0d2, 0, 13, 1.6);
+      pl.position.set(0, -999, 0);
+      pl.visible = true;
+      scene.add(pl);
+      this.peerLightPool.push(pl);
+    }
+  }
+
   attachScene() {
     this.peers.clear();
     this.objects.clear();
+    this.objectRevs.clear();
+    this.pendingObjectAcks.clear();
     this.pendingWindows.clear();
     this.el.hud.classList.remove('hidden');
     if (this.room?.settings && this.game.settings) {
@@ -658,7 +685,7 @@ export class NetworkManager {
       this.game.applyRuntimeSettings?.();
     }
     this.render();
-    this.sendObjects();
+    this.seedObjectSignatures();
     this.socket.emit('game:sync', {}, (res) => {
       if (!res?.ok || !this.active) return;
       this.applySnapshot(res);
@@ -918,13 +945,14 @@ export class NetworkManager {
     weaponMount.rotation.x = -Math.PI * 0.5;
     rightArmRig.elbowPivot.add(weaponMount);
 
-    const peerLight = new THREE.PointLight(0xfff0d2, 0, 13, 1.6);
-    peerLight.position.set(-0.11, 0.33, -0.22);
-    torsoPivot.add(peerLight);
+    // Marcadores leves de posicao (sem instanciar PointLights por jogador — usa pool fixo initSceneLightPool!)
+    const peerLightAnchor = new THREE.Object3D();
+    peerLightAnchor.position.set(-0.11, 0.33, -0.22);
+    torsoPivot.add(peerLightAnchor);
 
-    const muzzleLight = new THREE.PointLight(0xffb84d, 0, 10, 1.8);
-    muzzleLight.position.set(0, -0.32, -0.38);
-    rightArmRig.elbowPivot.add(muzzleLight);
+    const muzzleLightAnchor = new THREE.Object3D();
+    muzzleLightAnchor.position.set(0, -0.32, -0.38);
+    rightArmRig.elbowPivot.add(muzzleLightAnchor);
 
     const hitMeshes = [torso, plateCarrier, headSkull, balaclavaMask, helmetShell, pelvis, leftLegRig.thigh, rightLegRig.thigh];
 
@@ -942,8 +970,8 @@ export class NetworkManager {
       leftElbow: leftArmRig.elbowPivot,
       rightElbow: rightArmRig.elbowPivot,
       weaponMount,
-      peerLight,
-      muzzleLight,
+      peerLightAnchor,
+      muzzleLightAnchor,
       recLedMat,
       clothMat,
       vestMat,
@@ -1035,8 +1063,7 @@ export class NetworkManager {
     peer.isDead = Boolean(data.dead);
     peer.isDowned = Boolean(data.downed);
     peer.isBleeding = Boolean(data.bleeding);
-    peer.flashlightOn = Boolean(data.flashlight);
-    if (peer.peerLight) peer.peerLight.intensity = data.flashlight && !data.dead ? 1.85 : 0;
+    peer.flashlightOn = Boolean(data.flashlight && !data.dead);
     peer.isCrouching = Boolean(data.crouching);
     peer.currentHeight = data.crouching || data.downed ? 1.05 : 1.7;
 
@@ -1172,7 +1199,6 @@ export class NetworkManager {
 
       if (peer.muzzleTimer > 0) {
         peer.muzzleTimer = Math.max(0, peer.muzzleTimer - dt);
-        if (peer.muzzleLight) peer.muzzleLight.intensity = peer.muzzleTimer > 0 ? 3.2 : 0;
       }
       if (peer.swingTimer > 0) {
         peer.swingTimer = Math.max(0, peer.swingTimer - dt);
@@ -1279,6 +1305,33 @@ export class NetworkManager {
         peer.leftElbow.rotation.x = 0.28;
       }
     }
+
+    // Atualiza o pool fixo de 2 PointLights para os aliados mais proximos com lanterna/disparo ativo (zero recompilacao GLSL)
+    if (this.peerLightPool.length > 0) {
+      let slotIdx = 0;
+      for (const peer of this.peers.values()) {
+        if (slotIdx >= this.peerLightPool.length) break;
+        if (peer.isDead) continue;
+        if (peer.muzzleTimer > 0 && peer.muzzleLightAnchor) {
+          const pl = this.peerLightPool[slotIdx++];
+          peer.muzzleLightAnchor.getWorldPosition(this._tmpLightPos);
+          pl.position.copy(this._tmpLightPos);
+          pl.color.setHex(0xffb84d);
+          pl.distance = 10;
+          pl.intensity = 3.2;
+        } else if (peer.flashlightOn && peer.peerLightAnchor) {
+          const pl = this.peerLightPool[slotIdx++];
+          peer.peerLightAnchor.getWorldPosition(this._tmpLightPos);
+          pl.position.copy(this._tmpLightPos);
+          pl.color.setHex(0xfff0d2);
+          pl.distance = 13;
+          pl.intensity = 1.85;
+        }
+      }
+      for (let i = slotIdx; i < this.peerLightPool.length; i++) {
+        this.peerLightPool[i].intensity = 0;
+      }
+    }
   }
 
   update(dt) {
@@ -1355,7 +1408,11 @@ export class NetworkManager {
 
     if (this.objectTimer <= 0) {
       this.objectTimer = 0.38;
-      this.sendObjects();
+      // Somente o Host varre mudancas passivas da simulacao (zumbis forcando portas/barricadas, queima de diesel, cooldown de radio).
+      // Clientes convidados enviam apenas no ato explicito de interagir via syncObjectsNow() — eliminando ping-pong entre clientes!
+      if (this.isHost) {
+        this.sendObjects();
+      }
     }
 
     if (!this.isHost && this.game.zombies) {
@@ -1515,10 +1572,106 @@ export class NetworkManager {
 
   syncObjectsNow() {
     if (!this.active || !this.connected) return;
-    this.sendObjects();
+    this.sendObjects(true);
   }
 
-  sendObjects() {
+  buildLocalObjectPayload(type, index) {
+    const cabin = this.game.cabin;
+    if (!cabin) return null;
+    if (type === 'door' || type === 'window' || type === 'barricade' || type === 'lamp') {
+      const list =
+        type === 'door'
+          ? cabin.doors
+          : type === 'window'
+            ? cabin.windows
+            : type === 'barricade'
+              ? cabin.barricades
+              : cabin.lamps;
+      const o = list?.[index];
+      if (!o) return null;
+      return {
+        type,
+        index,
+        open: !!o.isOpen,
+        locked: !!o.isLocked,
+        lockHp: type === 'door' ? Math.round(o.lockHp ?? 650) : 0,
+        on: type === 'lamp' ? !!o.isOn : false,
+        wired: type === 'barricade' ? !!o.hasBarbedWire : false,
+        hp: type === 'barricade' ? o.planks.map((p) => Math.round(p.hp)) : []
+      };
+    }
+    if (type === 'generator' && cabin.generator) {
+      return {
+        type: 'generator',
+        index: 0,
+        running: !!cabin.generator.isRunning,
+        fuel: Math.round(cabin.generator.fuel || 0)
+      };
+    }
+    if (type === 'radio' && cabin.radio) {
+      return {
+        type: 'radio',
+        index: 0,
+        cooldown: Math.ceil(cabin.radio.cooldown || 0),
+        dropsCalled: cabin.radio.dropsCalled || 0
+      };
+    }
+    if (type === 'npc' && cabin.survivorNpc) {
+      return {
+        type: 'npc',
+        index: 0,
+        lastGiftDay: cabin.survivorNpc.lastGiftDay || 0,
+        tradesDone: cabin.survivorNpc.tradesDone || 0,
+        bookSpawned: Boolean(cabin.survivorNpc.bookSpawned)
+      };
+    }
+    return null;
+  }
+
+  seedObjectSignatures() {
+    const cabin = this.game.cabin;
+    if (!cabin) return;
+    for (const [type, list] of [
+      ['door', cabin.doors],
+      ['window', cabin.windows],
+      ['barricade', cabin.barricades],
+      ['lamp', cabin.lamps]
+    ]) {
+      (list || []).forEach((_o, index) => {
+        const p = this.buildLocalObjectPayload(type, index);
+        if (p) this.objects.set(`${type}:${index}`, JSON.stringify(p));
+      });
+    }
+    for (const singletonType of ['generator', 'radio', 'npc']) {
+      const p = this.buildLocalObjectPayload(singletonType, 0);
+      if (p) this.objects.set(`${singletonType}:0`, JSON.stringify(p));
+    }
+  }
+
+  emitCanonicalObjectIfChanged(type, index, isExplicitPlayerAction = false) {
+    if (type === 'window' && this.pendingWindows.has(index)) return;
+    const payload = this.buildLocalObjectPayload(type, index);
+    if (!payload) return;
+    const key = `${type}:${index}`;
+    const str = JSON.stringify(payload);
+    if (this.objects.has(key) && this.objects.get(key) !== str) {
+      this.objects.set(key, str);
+      if (isExplicitPlayerAction) {
+        this.pendingObjectAcks.add(key);
+      }
+      this.socket.emit('game:object', payload, (res) => {
+        this.pendingObjectAcks.delete(key);
+        if (res?.ok && Number.isFinite(res.rev)) {
+          const prevRev = this.objectRevs.get(key) || 0;
+          if (res.rev > prevRev) this.objectRevs.set(key, res.rev);
+        }
+      });
+    } else if (!this.objects.has(key)) {
+      this.objects.set(key, str);
+    }
+  }
+
+  sendObjects(isExplicitPlayerAction = false) {
     const cabin = this.game.cabin;
     if (!cabin) return;
 
@@ -1528,76 +1681,28 @@ export class NetworkManager {
       ['barricade', cabin.barricades],
       ['lamp', cabin.lamps]
     ]) {
-      (list || []).forEach((o, index) => {
-        const data = {
-          type,
-          index,
-          open: !!o.isOpen,
-          locked: !!o.isLocked,
-          on: type === 'lamp' ? !!o.isOn : false,
-          wired: type === 'barricade' ? !!o.hasBarbedWire : false,
-          hp: type === 'barricade' ? o.planks.map((p) => Math.round(p.hp)) : []
-        };
-        const key = `${type}:${index}`;
-        const str = JSON.stringify(data);
-        if (type === 'window' && this.pendingWindows.has(index)) return;
-        if (this.objects.has(key) && this.objects.get(key) !== str) {
-          this.socket.emit('game:object', data);
-        }
-        this.objects.set(key, str);
+      (list || []).forEach((_o, index) => {
+        this.emitCanonicalObjectIfChanged(type, index, isExplicitPlayerAction);
       });
     }
 
-    if (cabin.generator) {
-      const genData = {
-        type: 'generator',
-        index: 0,
-        running: !!cabin.generator.isRunning,
-        fuel: Math.round(cabin.generator.fuel || 0)
-      };
-      const gKey = 'generator:0';
-      const gStr = JSON.stringify(genData);
-      if (this.objects.has(gKey) && this.objects.get(gKey) !== gStr) {
-        this.socket.emit('game:object', genData);
-      }
-      this.objects.set(gKey, gStr);
-    }
-
-    if (cabin.radio) {
-      const radData = {
-        type: 'radio',
-        index: 0,
-        cooldown: Math.ceil(cabin.radio.cooldown || 0),
-        dropsCalled: cabin.radio.dropsCalled || 0
-      };
-      const rKey = 'radio:0';
-      const rStr = JSON.stringify(radData);
-      if (this.objects.has(rKey) && this.objects.get(rKey) !== rStr) {
-        this.socket.emit('game:object', radData);
-      }
-      this.objects.set(rKey, rStr);
-    }
-
-    if (cabin.survivorNpc) {
-      const npcData = {
-        type: 'npc',
-        index: 0,
-        lastGiftDay: cabin.survivorNpc.lastGiftDay || 0,
-        tradesDone: cabin.survivorNpc.tradesDone || 0,
-        bookSpawned: Boolean(cabin.survivorNpc.bookSpawned)
-      };
-      const nKey = 'npc:0';
-      const nStr = JSON.stringify(npcData);
-      if (this.objects.has(nKey) && this.objects.get(nKey) !== nStr) {
-        this.socket.emit('game:object', npcData);
-      }
-      this.objects.set(nKey, nStr);
-    }
+    if (cabin.generator) this.emitCanonicalObjectIfChanged('generator', 0, isExplicitPlayerAction);
+    if (cabin.radio) this.emitCanonicalObjectIfChanged('radio', 0, isExplicitPlayerAction);
+    if (cabin.survivorNpc) this.emitCanonicalObjectIfChanged('npc', 0, isExplicitPlayerAction);
   }
 
   applyObject(data) {
     if (!this.active || !this.game.cabin || !data) return;
     const cabin = this.game.cabin;
+    const key = `${data.type}:${data.index}`;
+
+    // Ignora pacotes obsoletos fora de ordem ou anteriores a uma acao local ainda aguardando ACK do servidor
+    if (Number.isFinite(data.rev)) {
+      const knownRev = this.objectRevs.get(key) || 0;
+      if (data.rev <= knownRev) return;
+      if (this.pendingObjectAcks.has(key)) return;
+      this.objectRevs.set(key, data.rev);
+    }
 
     if (data.type === 'generator' && cabin.generator) {
       const wasRunning = cabin.generator.isRunning;
@@ -1606,14 +1711,16 @@ export class NetworkManager {
       if (!wasRunning && cabin.generator.isRunning) {
         this.game.audio?.sound?.('generator', cabin.generator.worldPos);
       }
-      this.objects.set('generator:0', JSON.stringify(data));
+      const canon = this.buildLocalObjectPayload('generator', 0);
+      if (canon) this.objects.set('generator:0', JSON.stringify(canon));
       return;
     }
 
     if (data.type === 'radio' && cabin.radio) {
       if (Number.isFinite(data.cooldown)) cabin.radio.cooldown = data.cooldown;
       if (Number.isFinite(data.dropsCalled)) cabin.radio.dropsCalled = data.dropsCalled;
-      this.objects.set('radio:0', JSON.stringify(data));
+      const canon = this.buildLocalObjectPayload('radio', 0);
+      if (canon) this.objects.set('radio:0', JSON.stringify(canon));
       return;
     }
 
@@ -1627,7 +1734,8 @@ export class NetworkManager {
           4200
         );
       }
-      this.objects.set('npc:0', JSON.stringify(data));
+      const canon = this.buildLocalObjectPayload('npc', 0);
+      if (canon) this.objects.set('npc:0', JSON.stringify(canon));
       return;
     }
 
@@ -1636,10 +1744,11 @@ export class NetworkManager {
       if (!lamp) return;
       if (lamp.isOn !== Boolean(data.on)) {
         lamp.isOn = Boolean(data.on);
-        if (lamp.rocker) lamp.rocker.rotation.x = lamp.isOn ? -0.26 : 0.26;
+        if (lamp.rocker) lamp.rocker.rotation.x = lamp.isOn ? -0.25 : 0.25;
         this.game.audio?.sound?.('switch', lamp.switchPosVec || null);
       }
-      this.objects.set(`lamp:${data.index}`, JSON.stringify(data));
+      const canon = this.buildLocalObjectPayload('lamp', data.index);
+      if (canon) this.objects.set(`lamp:${data.index}`, JSON.stringify(canon));
       return;
     }
 
@@ -1651,8 +1760,11 @@ export class NetworkManager {
       if (o.isOpen !== data.open) {
         this.game.audio?.sound?.('door', new THREE.Vector3(o.hingeX, 1.0, o.hingeZ));
       }
-      o.isOpen = data.open;
-      o.isLocked = data.locked;
+      o.isOpen = !!data.open;
+      o.isLocked = !!data.locked;
+      if (Number.isFinite(data.lockHp) && data.lockHp > 0) {
+        o.lockHp = data.lockHp;
+      }
       o.targetAngle = o.isOpen ? o.openAngle : o.closedAngle;
       o.bolt.position.x = o.isLocked ? o.width - 0.05 : o.width - 0.2;
       cabin.updateDoorCollider(o);
@@ -1667,11 +1779,12 @@ export class NetworkManager {
       }
       this.pendingWindows.delete(data.index);
     } else {
-      o.planks = data.hp.map((hp) => ({ hp, maxHp: 100 }));
+      o.planks = (data.hp || []).map((hp) => ({ hp, maxHp: 100 }));
       o.hasBarbedWire = Boolean(data.wired && o.planks.length > 0);
       cabin.syncBarricadeVisuals(o);
       for (const pending of [...this.pendingWindows.values()]) this.applyObject(pending);
     }
-    this.objects.set(`${data.type}:${data.index}`, JSON.stringify(data));
+    const canon = this.buildLocalObjectPayload(data.type, data.index);
+    if (canon) this.objects.set(key, JSON.stringify(canon));
   }
 }

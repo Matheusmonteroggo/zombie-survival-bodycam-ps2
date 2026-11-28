@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js?v=1.4.3';
-import { clamp, lerp, jitterGeometry, applyBoxWorldUVs } from './utils.js?v=1.4.3';
+import { CONFIG } from './config.js?v=1.5.3';
+import { clamp, lerp, jitterGeometry, applyBoxWorldUVs } from './utils.js?v=1.5.3';
 
 function createCrossedGrassGeometry() {
   const p1 = new THREE.PlaneGeometry(0.50, 0.44);
@@ -96,6 +96,10 @@ export class ForestEnvironment {
     this.buildTrails();
     this.buildPOIs();
     this.buildInstancedForest();
+    this.group.updateMatrixWorld(true);
+    this.group.traverse((obj) => {
+      obj.matrixAutoUpdate = false;
+    });
     this.setupTornadoSystem();
     this.updateCycleVisuals(0);
   }

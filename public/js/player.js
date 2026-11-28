@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js?v=1.4.3';
-import { clamp, lerp } from './utils.js?v=1.4.3';
+import { CONFIG } from './config.js?v=1.5.3';
+import { clamp, lerp } from './utils.js?v=1.5.3';
 import {
   ITEMS,
   createItemMesh3D,
   createFirstPersonHandMesh,
   createLeftHandMesh,
   applyOperativeSkinToHands
-} from './items.js?v=1.4.3';
+} from './items.js?v=1.5.3';
 
 const ANIM_DURATIONS = {
   equip: 0.24,
@@ -101,6 +101,12 @@ export class PlayerController {
     this.isPointerLocked = false;
     this.isMouseDragging = false;
     this.isPrimaryMouseDown = false;
+    this.isPrimaryTouchDown = false;
+    this.mobileTouchActive = false;
+    this.mobileMoveX = 0;
+    this.mobileMoveY = 0;
+    this.mobileSprintActive = false;
+    this.mobileHoldBreathActive = false;
     this.isScopeHeld = false;
     this.isScopeToggled = false;
     this.scopeZoomLevel = 3.5;
@@ -139,6 +145,7 @@ export class PlayerController {
     this.flashlight = null;
     this.flashlightTarget = null;
     this.flashDir = new THREE.Vector3(0, 0, -1);
+    this._camForward = new THREE.Vector3(0, 0, -1);
     this.setupFlashlight();
 
     // Motor de animacao procedural em 1a pessoa (Etapa 3 + Overhaul)
@@ -781,7 +788,7 @@ export class PlayerController {
   }
 
   requestLock() {
-    if (this.isDead) return;
+    if (this.isDead || this.mobileTouchActive) return;
     if (this.domElement && this.domElement.requestPointerLock) {
       try {
         const res = this.domElement.requestPointerLock();
@@ -802,15 +809,149 @@ export class PlayerController {
     }
   }
 
+  resetMobileInputs() {
+    this.mobileMoveX = 0;
+    this.mobileMoveY = 0;
+    this.mobileSprintActive = false;
+    this.mobileHoldBreathActive = false;
+    this.isPrimaryTouchDown = false;
+    this.isPrimaryMouseDown = false;
+    this.meleeCharging = false;
+    this.meleeChargeTime = 0;
+    this.isHoldingInteract = false;
+    this.interactHoldTime = 0;
+    this.isHoldingRemove = false;
+    this.removeHoldTime = 0;
+  }
+
+  setMobileAnalog(moveX, moveY, autoSprint = false) {
+    this.mobileMoveX = clamp(Number(moveX) || 0, -1, 1);
+    this.mobileMoveY = clamp(Number(moveY) || 0, -1, 1);
+    this.mobileSprintActive = Boolean(autoSprint);
+  }
+
+  applyTouchLook(dx, dy, touchSens = 1.0, invertY = false) {
+    if (!this.enabled || this.inventoryOpen || this.isDead) return;
+    const zoomSlowdown =
+      this.scopeProgress > 0.01
+        ? lerp(1.0, 1.0 / Math.max(1.2, this.scopeZoomLevel * 0.92), this.scopeProgress)
+        : 1.0;
+    const sens = 0.0052 * (Number(touchSens) || 1.0) * zoomSlowdown;
+    const dyaw = -(Number(dx) || 0) * sens;
+    const dpitch = (invertY ? 1 : -1) * (Number(dy) || 0) * sens;
+    this.yaw += dyaw;
+    this.pitch = clamp(this.pitch + dpitch, -1.44, 1.44);
+    this.yawVel = clamp(this.yawVel + dyaw * 5.2, -0.28, 0.28);
+    this.pitchVel = clamp(this.pitchVel + dpitch * 4.0, -0.22, 0.22);
+  }
+
+  startPrimaryTouch() {
+    if (!this.enabled || this.inventoryOpen || this.isDead || this.isDowned) return;
+    this.isPrimaryTouchDown = true;
+    this.isPrimaryMouseDown = true;
+    this.handlePrimaryAction(false);
+  }
+
+  endPrimaryTouch() {
+    if (!this.isPrimaryTouchDown && !this.isPrimaryMouseDown && !this.meleeCharging) return;
+    this.isPrimaryTouchDown = false;
+    this.isPrimaryMouseDown = false;
+    if (this.meleeCharging) {
+      const isHeavy = this.meleeChargeTime >= 0.36;
+      this.meleeCharging = false;
+      this.meleeChargeTime = 0;
+      if (!this.isDead && !this.isDowned && !this.inventoryOpen) {
+        if (this.onPrimaryCombatAction) {
+          this.onPrimaryCombatAction('melee', false, isHeavy);
+        } else {
+          this.triggerSwing();
+        }
+      }
+    }
+  }
+
+  toggleScopeTouch() {
+    if (!this.enabled || this.inventoryOpen || this.isDead || this.isDowned) return false;
+    if (this.equippedItemId === 'hunting_rifle' && this.canUseRifleScope()) {
+      this.isScopeToggled = !this.isScopeToggled;
+      if (!this.isScopeToggled) {
+        this.isScopeHeld = false;
+        this.mobileHoldBreathActive = false;
+      }
+      if (this.onPlayerSfx) this.onPlayerSfx('scope_toggle', this.isScopeToggled);
+      return this.isScopeToggled;
+    }
+    if (this.equippedItemId === 'bear_trap' || this.equippedItemId === 'spike_trap') {
+      if (this.onPlaceTrap) return Boolean(this.onPlaceTrap());
+    }
+    if (this.onUseActiveConsumable) {
+      return Boolean(this.onUseActiveConsumable());
+    }
+    return false;
+  }
+
+  stepScopeZoom(deltaStep = 0.5) {
+    if (this.equippedItemId !== 'hunting_rifle') return this.scopeZoomLevel;
+    const prevZoom = this.scopeZoomLevel;
+    this.scopeZoomLevel = clamp(
+      Math.round((this.scopeZoomLevel + deltaStep) * 2) / 2,
+      2.5,
+      6.0
+    );
+    if (this.scopeZoomLevel !== prevZoom && this.onPlayerSfx) {
+      this.onPlayerSfx('scope_zoom', this.scopeZoomLevel);
+    }
+    return this.scopeZoomLevel;
+  }
+
+  setHoldBreathTouch(active) {
+    this.mobileHoldBreathActive = Boolean(active);
+  }
+
+  startInteractTouch() {
+    if (!this.enabled || this.inventoryOpen || this.isDead) return;
+    this.isHoldingInteract = true;
+    this.interactHoldTime = 0;
+    this.interactHoldTriggered = false;
+  }
+
+  endInteractTouch() {
+    if (
+      this.enabled &&
+      !this.inventoryOpen &&
+      !this.isDead &&
+      this.isHoldingInteract &&
+      !this.interactHoldTriggered &&
+      (this.interactHoldTime < 0.34 || this.focusedInteractable?.type === 'well')
+    ) {
+      this.triggerShortInteract();
+    }
+    this.isHoldingInteract = false;
+    this.interactHoldTime = 0;
+  }
+
+  startRemovePlankTouch() {
+    if (!this.enabled || this.inventoryOpen || this.isDead) return;
+    this.isHoldingRemove = true;
+    this.removeHoldTime = 0;
+    this.removeHoldTriggered = false;
+  }
+
+  endRemovePlankTouch() {
+    this.isHoldingRemove = false;
+    this.removeHoldTime = 0;
+  }
+
   bindEvents() {
     document.addEventListener('pointerlockchange', () => {
       this.isPointerLocked = document.pointerLockElement === this.domElement;
-      if (!this.isPointerLocked) {
+      if (!this.isPointerLocked && !this.isPrimaryTouchDown) {
         this.isPrimaryMouseDown = false;
       }
     });
 
     this.domElement.addEventListener('mousedown', (e) => {
+      if (this.mobileTouchActive) return;
       if (!this.enabled || this.inventoryOpen || this.isDead) return;
 
       if (!this.isPointerLocked) {
@@ -847,6 +988,7 @@ export class PlayerController {
     });
 
     window.addEventListener('mouseup', (e) => {
+      if (this.mobileTouchActive && this.isPrimaryTouchDown) return;
       if (e.button === 0) {
         this.isPrimaryMouseDown = false;
         if (this.meleeCharging) {
@@ -1065,7 +1207,43 @@ export class PlayerController {
     let closestHit = null;
     let closestDist = Infinity;
 
-    for (const item of interactables) {
+    // Pre-filtragem espacial rapida (5.6m): descarta ~90% dos itens/POIs/caixotes distantes sem raycast por triangulo!
+    const maxCheckDistSq = (CONFIG.INTERACT_DISTANCE + 2.95) * (CONFIG.INTERACT_DISTANCE + 2.95);
+    const camX = this.camera.position.x;
+    const camY = this.camera.position.y;
+    const camZ = this.camera.position.z;
+
+    for (let i = 0; i < interactables.length; i++) {
+      const item = interactables[i];
+      if (!item || !item.meshes || item.meshes.length === 0) continue;
+
+      let approxPos = null;
+      if (item.type === 'loot' && item.pickup?.position) {
+        approxPos = item.pickup.position;
+      } else if (item.type === 'peer_downed' && item.peer?.position) {
+        approxPos = item.peer.position;
+      } else if (item.type === 'trap' && item.trap?.pos) {
+        approxPos = item.trap.pos;
+      } else if (item.worldPos) {
+        approxPos = item.worldPos;
+      } else if (item._approxPos) {
+        approxPos = item._approxPos;
+      } else if (item.meshes[0]?.matrixWorld) {
+        const p = new THREE.Vector3();
+        item.meshes[0].getWorldPosition(p);
+        if (p.x !== 0 || p.y !== 0 || p.z !== 0) {
+          item._approxPos = p;
+          approxPos = p;
+        }
+      }
+
+      if (approxPos) {
+        const dx = approxPos.x - camX;
+        const dy = approxPos.y - camY;
+        const dz = approxPos.z - camZ;
+        if (dx * dx + dy * dy + dz * dz > maxCheckDistSq) continue;
+      }
+
       const hits = this.raycaster.intersectObjects(item.meshes, false);
       if (hits.length > 0 && hits[0].distance < closestDist) {
         closestDist = hits[0].distance;
@@ -1211,8 +1389,13 @@ export class PlayerController {
       }
     }
 
-    // Disparo automatico continuo (ex: Submetralhadora 9mm segurando botao esquerdo)
-    if (this.isPrimaryMouseDown && !this.inventoryOpen && this.isPointerLocked && !this.isDowned) {
+    // Disparo automatico continuo (ex: Submetralhadora 9mm segurando botao esquerdo ou gatilho mobile)
+    if (
+      this.isPrimaryMouseDown &&
+      !this.inventoryOpen &&
+      (this.isPointerLocked || this.mobileTouchActive || this.isPrimaryTouchDown) &&
+      !this.isDowned
+    ) {
       const def = this.equippedItemId ? ITEMS[this.equippedItemId] : null;
       if (def && def.type === 'ranged' && def.autoFire) {
         this.handlePrimaryAction(true);
@@ -1297,9 +1480,17 @@ export class PlayerController {
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) forwardInput -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) rightInput += 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) rightInput -= 1;
+    if (Math.abs(this.mobileMoveY) > 0.001 || Math.abs(this.mobileMoveX) > 0.001) {
+      forwardInput = clamp(forwardInput + this.mobileMoveY, -1, 1);
+      rightInput = clamp(rightInput + this.mobileMoveX, -1, 1);
+    }
 
-    const moving = forwardInput !== 0 || rightInput !== 0;
-    const shiftHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const moving = Math.abs(forwardInput) > 0.001 || Math.abs(rightInput) > 0.001;
+    const shiftHeld =
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.mobileSprintActive ||
+      this.mobileHoldBreathActive;
 
     const aimingScope = this.isAimingScope();
     this.scopeProgress = aimingScope
@@ -1309,18 +1500,20 @@ export class PlayerController {
     if (this.stamina <= 0.5 && this.adrenalineTimer <= 0) this.sprintExhausted = true;
     if (this.stamina >= 16 || this.adrenalineTimer > 0) this.sprintExhausted = false;
 
-    // Quando mirando com o Scope do Rifle, Shift prende a respiração para estabilizar a retícula!
+    // Quando mirando com o Scope do Rifle, Shift (ou botao AR mobile) prende a respiração!
     this.isHoldingBreath =
-      this.scopeProgress >= 0.65 && shiftHeld && (this.stamina > 4.0 || this.adrenalineTimer > 0);
+      this.scopeProgress >= 0.65 &&
+      (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.mobileHoldBreathActive) &&
+      (this.stamina > 4.0 || this.adrenalineTimer > 0);
 
     this.isSprinting =
       !aimingScope &&
       this.scopeProgress < 0.2 &&
       moving &&
-      shiftHeld &&
+      (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.mobileSprintActive) &&
       !this.isCrouching &&
       !this.sprintExhausted &&
-      forwardInput >= 0;
+      forwardInput >= 0.15;
 
     const wellFedMult = (this.hunger > 35 ? 1.0 : 0.65) * (this.thirst > 35 ? 1.0 : 0.60);
     const weightDrainMult = this.isOverweight ? 1.35 : 1.0;
@@ -1371,12 +1564,13 @@ export class PlayerController {
       const len = Math.hypot(forwardInput, rightInput);
       const nf = forwardInput / len;
       const nr = rightInput / len;
+      const analogScale = len < 0.999 ? lerp(0.32, 1.0, clamp(len, 0, 1)) : 1.0;
 
       const sinY = Math.sin(this.yaw);
       const cosY = Math.cos(this.yaw);
 
-      totalMoveX += (-sinY * nf + cosY * nr) * speed * dt;
-      totalMoveZ += (-cosY * nf - sinY * nr) * speed * dt;
+      totalMoveX += (-sinY * nf + cosY * nr) * speed * analogScale * dt;
+      totalMoveZ += (-cosY * nf - sinY * nr) * speed * analogScale * dt;
     }
 
     if (Math.abs(totalMoveX) > 0.00001 || Math.abs(totalMoveZ) > 0.00001) {
@@ -2266,7 +2460,7 @@ export class PlayerController {
       this.viewmodelAnchor.rotation.set(0, 0, 0);
     }
 
-    const camForward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    const camForward = this._camForward.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
     this.flashDir.lerp(camForward, clamp(dt * (this.scopeProgress > 0.4 ? 24 : 13), 0, 1)).normalize();
 
     this.flashlight.position.set(

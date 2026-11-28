@@ -160,7 +160,7 @@ test('v1.4.1 Pillar 1: All 83 real audio files exist (>8KB), Player has ZERO spo
   const { audio } = await loadAudioModule();
   const manifest = audio.ELEVENLABS_AUDIO_MANIFEST;
   const keys = Object.keys(manifest);
-  assert.equal(keys.length, 83, 'Manifest must register 83 real audio assets (6 loops + 55 SFX + 10 PT-BR Radio + 8 Elias + 4 Lore recordings)');
+  assert.equal(keys.length, 85, 'Manifest must register 85 real audio assets (6 loops + 57 SFX + 10 PT-BR Radio + 8 Elias + 4 Lore recordings)');
   assert.ok(!keys.some((k) => k.startsWith('player_')), 'Player must have ZERO spoken voice lines');
 
   const publicDir = path.join(__dirname, '..', 'public');
@@ -204,6 +204,8 @@ test('v1.4.0 Pillar 2: Hybrid Sample + Procedural SFX playback and 6-layer seaml
   // Fallback procedural works before buffers load
   ga.sound('gunshot');
   ga.sound('footstep', null, { surface: 'stone', sprint: true });
+  ga.sound('door_locked_hit');
+  ga.sound('door_locked_breach');
 
   // Populate decoded ElevenLabs buffers and verify sample routing + surface/class resolution
   for (const key of [
@@ -215,7 +217,9 @@ test('v1.4.0 Pillar 2: Hybrid Sample + Procedural SFX playback and 6-layer seaml
     'zombie_groan_brute',
     'zombie_groan_runner',
     'well_water_draw',
-    'tornado_siren'
+    'tornado_siren',
+    'door_locked_hit',
+    'door_locked_breach'
   ]) {
     ga.sampleBuffers.set(key, { tag: key, duration: 1.5 });
   }
@@ -225,13 +229,17 @@ test('v1.4.0 Pillar 2: Hybrid Sample + Procedural SFX playback and 6-layer seaml
   ga.sound('footstep', null, { surface: 'stone', sprint: true });
   ga.sound('groan', new THREE.Vector3(4, 0, -4), 'BRUTE');
   ga.sound('well_water', new THREE.Vector3(-8, 0, 4));
+  ga.sound('door_locked_hit', new THREE.Vector3(0, 1, 5));
+  ga.sound('door_locked_breach', new THREE.Vector3(0, 1, 5));
 
   const recentTags = events.startedBuffers.slice(beforeCount).map((s) => s.buffer?.tag);
   assert.deepEqual(recentTags, [
     'pistol_shot',
     'footstep_stone',
     'zombie_groan_brute',
-    'well_water_draw'
+    'well_water_draw',
+    'door_locked_hit',
+    'door_locked_breach'
   ]);
 
   // Seamless ambient loop upgrade for all 6 continuous layers

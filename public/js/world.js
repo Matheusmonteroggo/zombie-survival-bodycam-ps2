@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js?v=1.4.3';
-import { clamp, lerp, applyBoxWorldUVs } from './utils.js?v=1.4.3';
+import { CONFIG } from './config.js?v=1.5.3';
+import { clamp, lerp, applyBoxWorldUVs } from './utils.js?v=1.5.3';
 
 export class CabinWorld {
   constructor(scene, collision, textures) {
@@ -217,6 +217,8 @@ export class CabinWorld {
     mesh.position.set((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
+    mesh.updateMatrix();
+    mesh.matrixAutoUpdate = false;
     this.group.add(mesh);
 
     if (occlude) {
@@ -1207,6 +1209,9 @@ export class CabinWorld {
         isOpen: false,
         currentSlide: 0,
         targetSlide: 0,
+        maxBreachHp: CONFIG.WINDOW_BREACH_HP,
+        breachHp: CONFIG.WINDOW_BREACH_HP,
+        worldPos: new THREE.Vector3(win.x, win.y, win.z),
         barricade
       };
       barricade.windowRef = winObj;
@@ -1442,9 +1447,12 @@ export class CabinWorld {
       this.group.add(swGroup);
       clickableMeshes.push(plate, rocker);
 
-      const pointLight = new THREE.PointLight(def.color, def.intensity, def.distance, 1.5);
+      // IMPORTANTE (Anti-Freeze GLSL): mantem visible=true SEMPRE e controla apenas intensity (0 = desligada),
+      // evitando que o Three.js recompile todos os shaders da cena ao ligar/desligar uma lampada!
+      const initialIntensity = def.initialOn ? def.intensity : 0;
+      const pointLight = new THREE.PointLight(def.color, initialIntensity, def.distance, 1.5);
       pointLight.position.set(bx, by - 0.06, bz);
-      pointLight.visible = Boolean(def.initialOn);
+      pointLight.visible = true;
       this.group.add(pointLight);
 
       const lampObj = {
@@ -1453,6 +1461,7 @@ export class CabinWorld {
         baseIntensity: def.intensity,
         light: pointLight,
         bulbMat,
+        _lastBulbHex: def.initialOn ? 0xfff2c2 : 0x565b58,
         rocker,
         worldPosition: new THREE.Vector3(bx, by, bz)
       };
@@ -1467,26 +1476,24 @@ export class CabinWorld {
   }
 
   buildDaylightWindowBounce() {
-    const probeConfigs = [
-      { x: -3.4, y: 1.55, z: 3.9, maxInt: 0.62, dist: 8.2 },
-      { x: 3.4, y: 1.55, z: 3.9, maxInt: 0.54, dist: 7.5 },
-      { x: 4.8, y: 1.55, z: -2.0, maxInt: 0.60, dist: 8.0 },
-      { x: -3.6, y: 1.55, z: -3.9, maxInt: 0.56, dist: 7.5 },
-      { x: 0.0, y: 4.25, z: 3.6, maxInt: 0.52, dist: 8.0 }
-    ];
-
-    for (const pc of probeConfigs) {
-      const pl = new THREE.PointLight(0xcfdad4, pc.maxInt, pc.dist, 1.65);
-      pl.position.set(pc.x, pc.y, pc.z);
-      this.group.add(pl);
-      this.daylightProbes.push({ light: pl, maxInt: pc.maxInt });
-    }
+    // 1 unica sonda central de rebote diurno (visible=true permanente, intensity=0 a noite):
+    // economiza 4 PointLights permanentes em cada pixel do fragment shader e elimina o travamento no por/nascer do sol!
+    const pl = new THREE.PointLight(0xcfdad4, 0.74, 14.0, 1.42);
+    pl.position.set(0.0, 2.05, 0.0);
+    pl.visible = true;
+    this.group.add(pl);
+    this.daylightProbes.push({ light: pl, maxInt: 0.74 });
   }
 
   toggleLamp(lamp) {
     lamp.isOn = !lamp.isOn;
-    lamp.light.visible = lamp.isOn;
-    lamp.bulbMat.color.setHex(lamp.isOn ? 0xfff2c2 : 0x565b58);
+    const powered = lamp.isOn && (!this.blackoutActive || (this.generator && this.generator.isRunning));
+    lamp.light.intensity = powered ? lamp.baseIntensity : 0;
+    const nextHex = powered ? 0xfff2c2 : 0x565b58;
+    if (lamp._lastBulbHex !== nextHex) {
+      lamp.bulbMat.color.setHex(nextHex);
+      lamp._lastBulbHex = nextHex;
+    }
     lamp.rocker.rotation.x = lamp.isOn ? -0.25 : 0.25;
     return lamp.isOn;
   }
@@ -1626,6 +1633,9 @@ export class CabinWorld {
       interactable: null,
       isOpen: false,
       isLocked: false,
+      maxLockHp: CONFIG.LOCKED_DOOR_MAX_HP,
+      lockHp: CONFIG.LOCKED_DOOR_MAX_HP,
+      worldPos: new THREE.Vector3(cfg.hingeX + cfg.width * 0.5, 1.05, cfg.hingeZ),
       currentAngle: cfg.closedAngle,
       targetAngle: cfg.closedAngle,
       jiggleTimer: 0
@@ -1640,6 +1650,7 @@ export class CabinWorld {
 
     this.doors.push(doorObj);
     this.interactables.push(interactEntry);
+    this.updateDoorCollider(doorObj);
     return doorObj;
   }
 
@@ -1654,6 +1665,7 @@ export class CabinWorld {
     }
     door.isOpen = !door.isOpen;
     door.targetAngle = door.isOpen ? door.openAngle : door.closedAngle;
+    this.updateDoorCollider(door);
     return { action: door.isOpen ? 'opened' : 'closed' };
   }
 
@@ -1663,15 +1675,20 @@ export class CabinWorld {
       door.targetAngle = door.closedAngle;
     }
     door.isLocked = !door.isLocked;
+    if (door.isLocked && (!Number.isFinite(door.lockHp) || door.lockHp <= 0)) {
+      const maxHp = door.maxLockHp || CONFIG.LOCKED_DOOR_MAX_HP;
+      door.lockHp = Math.round(maxHp * 0.4);
+    }
     door.bolt.position.x = door.isLocked ? door.width - 0.05 : door.width - 0.2;
+    this.updateDoorCollider(door);
     return door.isLocked;
   }
 
   updateDoorCollider(door) {
-    const angle = door.currentAngle;
+    const angle = door.isOpen ? door.openAngle : door.closedAngle;
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
-    const closedEnough = Math.abs(sin) < 0.09 && cos > 0.9;
+    const closedEnough = !door.isOpen && Math.abs(sin) < 0.09 && cos > 0.9;
 
     if (door.barricadeBox) {
       door.barricadeBox.active = Boolean(door.barricade && door.barricade.planks.length > 0);
@@ -1714,20 +1731,109 @@ export class CabinWorld {
     return clamp((info.bonusPercent || 0) / 100, 0, 1.5);
   }
 
-  // Pontos de entrada/ataque da cabana para pathfinding A* e invasao dos zumbis
+  // Classifica o comodo topologico exato dentro/fora da cabana para o pathfinding de portais
+  getCabinRoomZone(pos, prevInsideHint = null) {
+    const x = pos.x;
+    const y = pos.y;
+    const z = pos.z;
+
+    let inside = false;
+    if (prevInsideHint === true) {
+      inside = Math.abs(x) <= 6.22 && Math.abs(z) <= 5.22;
+    } else if (prevInsideHint === false) {
+      inside = Math.abs(x) < 5.62 && Math.abs(z) < 4.62;
+    } else {
+      inside = Math.abs(x) < 5.92 && Math.abs(z) < 4.92;
+    }
+
+    if (!inside) return 'OUTSIDE';
+    if (y < -0.55) return 'BASEMENT';
+    if (y >= 2.65) return 'ATTIC';
+    if (x <= -1.20 && z <= -0.20) return 'BEDROOM';
+    if (x > -1.20 && x <= 1.50 && z <= -1.80) return 'BATHROOM';
+    return 'MAIN_FLOOR';
+  }
+
+  getNavStateSignature() {
+    let sig = '';
+    for (let i = 0; i < this.doors.length; i++) {
+      const d = this.doors[i];
+      const planks = d.barricade ? d.barricade.planks.length : 0;
+      sig += `${d.isOpen ? 1 : 0}${d.isLocked ? 1 : 0}${planks};`;
+    }
+    for (let i = 0; i < this.windows.length; i++) {
+      const w = this.windows[i];
+      const planks = w.barricade ? w.barricade.planks.length : 0;
+      sig += `${w.isOpen ? 1 : 0}${planks};`;
+    }
+    return sig;
+  }
+
+  // Portais internos de portas (Quarto e Banheiro <-> Sala/Corredor Principal)
+  getInteriorDoorPortals() {
+    const portals = [];
+    for (const door of this.doors) {
+      if (door.exterior) continue;
+      if (door.id === 'bedroom_door') {
+        portals.push({
+          id: door.id,
+          kind: 'door',
+          interior: true,
+          door,
+          barricade: door.barricade || null,
+          roomZone: 'BEDROOM',
+          hallZone: 'MAIN_FLOOR',
+          roomPos: new THREE.Vector3(-2.12, 0, -1.62),
+          thresholdPos: new THREE.Vector3(-2.10, 0, -0.20),
+          clearancePos: new THREE.Vector3(-1.82, 0, 0.22),
+          hallPos: new THREE.Vector3(-1.18, 0, 0.45),
+          outsidePos: new THREE.Vector3(-1.18, 0, 0.45),
+          insidePos: new THREE.Vector3(-2.12, 0, -1.62),
+          isPassable: () =>
+            door.isOpen && (!door.barricade || door.barricade.planks.length === 0)
+        });
+      } else if (door.id === 'bathroom_door') {
+        portals.push({
+          id: door.id,
+          kind: 'door',
+          interior: true,
+          door,
+          barricade: door.barricade || null,
+          roomZone: 'BATHROOM',
+          hallZone: 'MAIN_FLOOR',
+          roomPos: new THREE.Vector3(0.15, 0, -3.05),
+          thresholdPos: new THREE.Vector3(0.08, 0, -1.80),
+          clearancePos: new THREE.Vector3(0.08, 0, -1.25),
+          hallPos: new THREE.Vector3(0.08, 0, -0.85),
+          outsidePos: new THREE.Vector3(0.08, 0, -0.85),
+          insidePos: new THREE.Vector3(0.15, 0, -3.05),
+          isPassable: () =>
+            door.isOpen && (!door.barricade || door.barricade.planks.length === 0)
+        });
+      }
+    }
+    return portals;
+  }
+
+  // Pontos de entrada/ataque externos da cabana para pathfinding A* e invasao/saida dos zumbis
   getCabinEntryPoints() {
     const entries = [];
     for (const door of this.doors) {
       if (!door.exterior) continue;
       const midX = door.hingeX + door.width * 0.5;
       const signZ = door.hingeZ >= 0 ? 1 : -1;
+      const clearX = door.id === 'front_door' ? 0.06 : door.id === 'back_door' ? 3.32 : midX;
+      const insideX = door.id === 'back_door' ? 3.82 : clearX;
       entries.push({
         id: door.id,
         kind: 'door',
+        exterior: true,
         door,
         barricade: door.barricade,
-        outsidePos: new THREE.Vector3(midX, 0, door.hingeZ + signZ * 0.95),
-        insidePos: new THREE.Vector3(midX, 0, door.hingeZ - signZ * 0.95),
+        insideZone: 'MAIN_FLOOR',
+        outsidePos: new THREE.Vector3(clearX, 0, door.hingeZ + signZ * 1.05),
+        thresholdPos: new THREE.Vector3(clearX, 0, door.hingeZ),
+        insidePos: new THREE.Vector3(insideX, 0, door.hingeZ - signZ * 1.05),
         isPassable: () =>
           door.isOpen && (!door.barricade || door.barricade.planks.length === 0)
       });
@@ -1738,13 +1844,33 @@ export class CabinWorld {
       if (win.y > 2.2) continue;
       const nx = Math.abs(win.x) > 5.5 ? Math.sign(win.x) : 0;
       const nz = Math.abs(win.z) > 4.5 ? Math.sign(win.z) : 0;
+
+      // Posicoes internas livres de moveis (cama do quarto, balcao da cozinha, mesa da sala)
+      let inX = win.x - nx * 1.15;
+      let inZ = win.z - nz * 1.15;
+      let insideZone = 'MAIN_FLOOR';
+      if (win.id === 'win_back_bed') {
+        inX = -2.95;
+        inZ = -3.75;
+        insideZone = 'BEDROOM';
+      } else if (win.id === 'win_east_kit') {
+        inX = 4.35;
+        inZ = -2.05;
+      } else if (win.id === 'win_west_liv') {
+        inX = -4.65;
+        inZ = 1.85;
+      }
+
       entries.push({
         id: win.id,
         kind: 'window',
+        exterior: true,
         windowObj: win,
         barricade: barr,
-        outsidePos: new THREE.Vector3(win.x + nx * 0.95, 0, win.z + nz * 0.95),
-        insidePos: new THREE.Vector3(win.x - nx * 0.95, 0, win.z - nz * 0.95),
+        insideZone,
+        outsidePos: new THREE.Vector3(win.x + nx * 1.05, 0, win.z + nz * 1.05),
+        thresholdPos: new THREE.Vector3(win.x, 0, win.z),
+        insidePos: new THREE.Vector3(inX, 0, inZ),
         isPassable: () =>
           win.isOpen && (!barr || barr.planks.length === 0)
       });
@@ -1768,53 +1894,97 @@ export class CabinWorld {
 
     if (entry.kind === 'door' && entry.door) {
       const door = entry.door;
-      if (door.isOpen) return { breached: true, hitBarricade: false };
-      door.jiggleTimer = 0.28;
+      const doorWorldPos =
+        door.worldPos || new THREE.Vector3(door.hingeX + door.width * 0.5, 1.05, door.hingeZ);
+      if (door.isOpen) return { breached: true, hitBarricade: false, worldPos: doorWorldPos };
       if (door.isLocked) {
-        if (door.lockHp === undefined) door.lockHp = 175;
-        door.lockHp -= damage;
+        door.jiggleTimer = 0.36;
+        if (!Number.isFinite(door.maxLockHp)) door.maxLockHp = CONFIG.LOCKED_DOOR_MAX_HP;
+        if (!Number.isFinite(door.lockHp)) door.lockHp = door.maxLockHp;
+        door.lockHp = Math.max(0, door.lockHp - damage);
         if (door.lockHp <= 0) {
           door.isLocked = false;
           door.bolt.position.x = door.width - 0.2;
           door.isOpen = true;
           door.targetAngle = door.openAngle;
-          door.lockHp = 175;
-          return { breached: true, hitBarricade: false, brokeLock: true };
+          door.currentAngle = door.closedAngle + Math.sign(door.openAngle - door.closedAngle) * 0.28;
+          this.updateDoorCollider(door);
+          door.lockHp = Math.round(door.maxLockHp * 0.4);
+          return {
+            breached: true,
+            hitBarricade: false,
+            hitLockedDoor: true,
+            brokeLock: true,
+            lockHp: 0,
+            maxLockHp: door.maxLockHp,
+            worldPos: doorWorldPos
+          };
         }
-        return { breached: false, hitBarricade: false };
+        return {
+          breached: false,
+          hitBarricade: false,
+          hitLockedDoor: true,
+          brokeLock: false,
+          lockHp: door.lockHp,
+          maxLockHp: door.maxLockHp,
+          worldPos: doorWorldPos
+        };
       } else {
+        door.jiggleTimer = 0.24;
         door.isOpen = true;
         door.targetAngle = door.openAngle;
-        return { breached: true, hitBarricade: false };
+        door.currentAngle = door.closedAngle + Math.sign(door.openAngle - door.closedAngle) * 0.22;
+        this.updateDoorCollider(door);
+        return {
+          breached: true,
+          hitBarricade: false,
+          openedUnlockedDoor: true,
+          worldPos: doorWorldPos
+        };
       }
     }
 
     if (entry.kind === 'window' && entry.windowObj) {
       const win = entry.windowObj;
-      if (win.isOpen) return { breached: true, hitBarricade: false };
-      if (win.breachHp === undefined) win.breachHp = 80;
+      const winWorldPos = win.worldPos || new THREE.Vector3(win.x, win.y, win.z);
+      if (win.isOpen) return { breached: true, hitBarricade: false, worldPos: winWorldPos };
+      if (!Number.isFinite(win.maxBreachHp)) win.maxBreachHp = CONFIG.WINDOW_BREACH_HP;
+      if (!Number.isFinite(win.breachHp)) win.breachHp = win.maxBreachHp;
       win.breachHp -= damage;
       if (barr) barr.hitShakeTimer = 0.22;
       if (win.breachHp <= 0) {
         this.setWindowOpen(win, true);
-        win.breachHp = 80;
-        return { breached: true, hitBarricade: false, brokeWindow: true };
+        win.breachHp = win.maxBreachHp;
+        return {
+          breached: true,
+          hitBarricade: false,
+          brokeWindow: true,
+          worldPos: winWorldPos
+        };
       }
-      return { breached: false, hitBarricade: false };
+      return {
+        breached: false,
+        hitBarricade: false,
+        hitWindow: true,
+        worldPos: winWorldPos
+      };
     }
 
     return { breached: false, hitBarricade: false };
   }
 
-  update(dt, isNight, daylightFactor = 1.0) {
+  update(dt, isNight, daylightFactor = 1.0, isRemoteGuest = false) {
     this.timeAcc += dt;
 
     for (const door of this.doors) {
       const diff = door.targetAngle - door.currentAngle;
+      let moved = false;
       if (Math.abs(diff) > 0.001) {
         door.currentAngle += diff * clamp(dt * 8.5, 0, 1);
-      } else {
+        moved = true;
+      } else if (door.currentAngle !== door.targetAngle) {
         door.currentAngle = door.targetAngle;
+        moved = true;
       }
 
       let jiggle = 0;
@@ -1823,7 +1993,11 @@ export class CabinWorld {
         jiggle = Math.sin(door.jiggleTimer * 55) * 0.035;
       }
       door.pivot.rotation.y = door.currentAngle + jiggle;
-      this.updateDoorCollider(door);
+      const plankCount = door.barricade ? door.barricade.planks.length : 0;
+      if (moved || door._lastPlankCount !== plankCount) {
+        door._lastPlankCount = plankCount;
+        this.updateDoorCollider(door);
+      }
     }
 
     // Deslizamento suave das folhas guilhotina das 5 janelas
@@ -1845,8 +2019,7 @@ export class CabinWorld {
 
     for (const probe of this.daylightProbes) {
       const val = probe.maxInt * daylightFactor;
-      probe.light.intensity = val;
-      probe.light.visible = val > 0.03;
+      probe.light.intensity = val > 0.01 ? val : 0;
     }
 
     if (this.fireplaceLight) {
@@ -1876,9 +2049,15 @@ export class CabinWorld {
 
     for (const lamp of this.lamps) {
       const powered = lamp.isOn && (!this.blackoutActive || (this.generator && this.generator.isRunning));
-      lamp.light.visible = powered;
-      lamp.bulbMat.color.setHex(powered ? 0xfff2c2 : 0x454946);
-      if (!powered) continue;
+      const targetHex = powered ? 0xfff2c2 : 0x454946;
+      if (lamp._lastBulbHex !== targetHex) {
+        lamp.bulbMat.color.setHex(targetHex);
+        lamp._lastBulbHex = targetHex;
+      }
+      if (!powered) {
+        lamp.light.intensity = 0;
+        continue;
+      }
       if (lamp.flicker) {
         const dip = Math.sin(this.timeAcc * 18.5) > 0.95 ? 0.45 : 1.0;
         lamp.light.intensity = lamp.baseIntensity * dip;
@@ -1890,36 +2069,46 @@ export class CabinWorld {
     if (this.generator) {
       const g = this.generator;
       if (g.isRunning) {
-        g.fuel = Math.max(0, g.fuel - dt * 0.36);
+        if (!isRemoteGuest) {
+          g.fuel = Math.max(0, g.fuel - dt * 0.36);
+        }
         g.engineBlock.position.y = 0.28 + Math.sin(this.timeAcc * 48) * 0.008;
         g.engineBlock.position.x = Math.cos(this.timeAcc * 54) * 0.005;
-        g.ledMat.color.setHex(0x4eff6b);
-        for (const fl of g.floodLights) {
-          fl.visible = true;
-          fl.intensity = isNight ? 3.8 : 0.8;
+        if (g._lastLedHex !== 0x4eff6b) {
+          g.ledMat.color.setHex(0x4eff6b);
+          g._lastLedHex = 0x4eff6b;
         }
-        if (g.fuel <= 0) {
+        const floodInt = isNight ? 3.8 : 0.8;
+        for (const fl of g.floodLights) {
+          fl.intensity = floodInt;
+        }
+        if (!isRemoteGuest && g.fuel <= 0) {
           g.isRunning = false;
           if (this.onGeneratorEmpty) this.onGeneratorEmpty();
         }
       } else {
         g.engineBlock.position.set(0, 0.28, 0);
-        g.ledMat.color.setHex(g.fuel > 1 ? 0xe69d35 : 0xd9382e);
+        const idleHex = g.fuel > 1 ? 0xe69d35 : 0xd9382e;
+        if (g._lastLedHex !== idleHex) {
+          g.ledMat.color.setHex(idleHex);
+          g._lastLedHex = idleHex;
+        }
         for (const fl of g.floodLights) {
-          fl.visible = false;
           fl.intensity = 0;
         }
       }
     }
 
     if (this.radio) {
-      if (this.radio.cooldown > 0) {
+      if (!isRemoteGuest && this.radio.cooldown > 0) {
         this.radio.cooldown = Math.max(0, this.radio.cooldown - dt);
       }
       const ready = this.radio.cooldown <= 0 && isNight;
-      this.radio.dialMat.color.setHex(
-        ready ? (Math.sin(this.timeAcc * 6) > 0 ? 0x72ff68 : 0x3ea838) : 0xd99b38
-      );
+      const dialHex = ready ? (Math.sin(this.timeAcc * 6) > 0 ? 0x72ff68 : 0x3ea838) : 0xd99b38;
+      if (this.radio._lastDialHex !== dialHex) {
+        this.radio.dialMat.color.setHex(dialHex);
+        this.radio._lastDialHex = dialHex;
+      }
     }
 
     if (this.survivorNpc) {
@@ -1948,7 +2137,7 @@ export class CabinWorld {
       const pulse = 0.34 + 0.22 * (0.5 + 0.5 * Math.sin(this.timeAcc * 3.4));
       for (const sf of this.storyFragments) {
         if (sf.sheetMat) sf.sheetMat.emissiveIntensity = pulse;
-        if (sf.glintLight) sf.glintLight.intensity = 0.35 + pulse * 0.55;
+        if (sf.haloMat) sf.haloMat.opacity = 0.14 + pulse * 0.26;
       }
     }
   }
@@ -1988,9 +2177,10 @@ export class CabinWorld {
     this.occluders.push(baseSlab, engineBlock, fuelTank);
     this.collision.addCenteredBox(6.55, 0.22, 2.35, 1.05, 0.85, 0.74, 'cabin-generator');
 
-    // Holofotes externos ligados ao gerador (iluminam a frente e os fundos da cabana)
+    // Holofotes externos ligados ao gerador (visible=true permanente, intensity=0 desligado -> zero recompilacao de shaders!)
     const floodFront = new THREE.SpotLight(0xfff0cc, 0, 26, Math.PI * 0.34, 0.5, 1.4);
     floodFront.position.set(0, 3.05, 5.35);
+    floodFront.visible = true;
     const floodFrontTarget = new THREE.Object3D();
     floodFrontTarget.position.set(0, 0, 13.5);
     this.group.add(floodFront, floodFrontTarget);
@@ -1998,6 +2188,7 @@ export class CabinWorld {
 
     const floodRear = new THREE.SpotLight(0xfff0cc, 0, 22, Math.PI * 0.34, 0.5, 1.4);
     floodRear.position.set(2.8, 2.95, -5.25);
+    floodRear.visible = true;
     const floodRearTarget = new THREE.Object3D();
     floodRearTarget.position.set(3.2, 0, -12.5);
     this.group.add(floodRear, floodRearTarget);
@@ -2438,8 +2629,17 @@ export class CabinWorld {
       bookGroup.add(ln);
     }
 
-    const glintLight = new THREE.PointLight(0xffcb6b, 0.65, 2.6, 1.8);
-    glintLight.position.set(0, 0.20, 0);
+    // Halo aditivo leve em vez de PointLight dinamica (elimina travamento de recompilacao GLSL aos 120s e ao coletar!)
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0xffcb6b,
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const glintHalo = new THREE.Mesh(new THREE.CircleGeometry(0.28, 12), haloMat);
+    glintHalo.rotation.x = -Math.PI * 0.5;
+    glintHalo.position.set(0, 0.004, 0);
 
     const hitPad = new THREE.Mesh(
       new THREE.BoxGeometry(0.42, 0.24, 0.40),
@@ -2455,7 +2655,7 @@ export class CabinWorld {
       pageRightTorn,
       bloodStain,
       looseScrap,
-      glintLight,
+      glintHalo,
       hitPad
     );
 
@@ -2464,7 +2664,7 @@ export class CabinWorld {
       isBook: true,
       group: bookGroup,
       sheetMat: paperMat,
-      glintLight
+      haloMat
     };
     this.eliasBookObj = fragObj;
     this.storyFragments.push(fragObj);
@@ -2518,16 +2718,24 @@ export class CabinWorld {
     const ln2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.01, 0.012), inkMat);
     ln2.position.set(0, 0.006, -0.025);
 
-    const glintLight = new THREE.PointLight(0xffc966, 0.45, 2.2, 1.9);
-    glintLight.position.set(0, 0.18, 0);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0xffc966,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const glintHalo = new THREE.Mesh(new THREE.CircleGeometry(0.24, 10), haloMat);
+    glintHalo.rotation.x = -Math.PI * 0.5;
+    glintHalo.position.set(0, 0.003, 0);
 
     const hitPad = new THREE.Mesh(
       new THREE.BoxGeometry(0.38, 0.20, 0.38),
       new THREE.MeshBasicMaterial({ visible: false })
     );
-    group.add(upperHalf, jagCorner, stainStrip, ln1, ln2, glintLight, hitPad);
+    group.add(upperHalf, jagCorner, stainStrip, ln1, ln2, glintHalo, hitPad);
 
-    const fragObj = { id: fragmentId, isBook: false, group, sheetMat: paperMat, glintLight };
+    const fragObj = { id: fragmentId, isBook: false, group, sheetMat: paperMat, haloMat };
     this.storyFragments.push(fragObj);
     this.interactables.push({
       type: 'story_fragment',

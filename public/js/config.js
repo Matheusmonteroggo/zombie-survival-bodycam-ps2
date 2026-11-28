@@ -36,6 +36,8 @@ export const CONFIG = {
 
   MAX_BARRICADE_PLANKS: 5,
   PLANK_MAX_HP: 100,
+  WINDOW_BREACH_HP: 80,
+  LOCKED_DOOR_MAX_HP: 650,
   NAILS_PER_PLANK: 2,
 
   WORLD_RADIUS: 96,
@@ -109,7 +111,13 @@ export const DEFAULT_SETTINGS = {
   language: 'pt-BR',
   masterVolume: 0.8,
   showFps: true,
-  seed: ''
+  seed: '',
+  mobileMode: 'auto',
+  touchSensitivity: 1.0,
+  touchInvertY: false,
+  mobileFloatingStick: true,
+  mobileAutoSprint: true,
+  mobileAimAssistFire: true
 };
 
 export function loadSettings() {
@@ -167,6 +175,7 @@ export const I18N = {
     promptOpenDoor: '[E] ABRIR',
     promptCloseDoor: '[E] FECHAR',
     promptLockedDoor: 'TRANCADA — [SEGURE E] DESTRANCAR',
+    doorIntegrityLabel: 'RESISTÊNCIA DA PORTA',
     promptBarricadedDoor: 'BARRICADA — [SEGURE X] ARRANCAR TÁBUA',
     promptLockHint: '[SEGURE E] TRANCAR',
     promptUnlockHint: '[SEGURE E] DESTRANCAR',
@@ -206,6 +215,7 @@ export const I18N = {
     notifyPlankRemoved: 'Tábua removida e recuperada no inventário.',
     notifyPlankDestroyed: 'Uma tábua da barricada se despedaçou!',
     notifyPlankBroken: 'Uma tábua da barricada se despedaçou!',
+    notifyDoorBreached: '⚠ Uma porta trancada foi arrombada pelos infectados!',
     notifyPickedUp: 'Coletado',
     notifyInvFull: 'Limite de peso atingido (25.0 kg)! Largue algo [G] ou abra [TAB].',
     notifySlotsFull: 'Mochila sem espaços livres! Organize no [TAB].',
@@ -298,6 +308,7 @@ export const I18N = {
     promptOpenDoor: '[E] OPEN',
     promptCloseDoor: '[E] CLOSE',
     promptLockedDoor: 'LOCKED — [HOLD E] UNLOCK',
+    doorIntegrityLabel: 'DOOR INTEGRITY',
     promptBarricadedDoor: 'BARRICADED — [HOLD X] PRY PLANK',
     promptLockHint: '[HOLD E] LOCK',
     promptUnlockHint: '[HOLD E] UNLOCK',
@@ -337,6 +348,7 @@ export const I18N = {
     notifyPlankRemoved: 'Plank removed and returned to inventory.',
     notifyPlankDestroyed: 'A barricade plank shattered!',
     notifyPlankBroken: 'A barricade plank shattered!',
+    notifyDoorBreached: '⚠ A locked door has been breached by the infected!',
     notifyPickedUp: 'Picked up',
     notifyInvFull: 'Weight limit reached (25.0 kg)! Drop an item [G] or open [TAB].',
     notifySlotsFull: 'No free slots in backpack! Organize with [TAB].',

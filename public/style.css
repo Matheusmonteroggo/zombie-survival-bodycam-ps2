@@ -21,16 +21,29 @@
   margin: 0;
   padding: 0;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input,
+textarea,
+select {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 html,
 body {
   width: 100%;
   height: 100%;
+  width: 100dvw;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   background: #030506;
   color: var(--osd-white);
   font-family: var(--font-body);
+  -webkit-touch-callout: none;
 }
 
 .hidden {
@@ -2175,4 +2188,933 @@ kbd {
   color: #7dffae;
   font-weight: 700;
 }
+
+/* ==========================================================================
+   EDIÇÃO MOBILE v1.5.0: ANALÓGICO, HUD 2-DEDOS, EDITOR DE HUD, TELA CHEIA
+   & ADAPTAÇÃO RESPONSIVA DE RESOLUÇÃO MOBILE (PAISAGEM & RETRATO)
+   ========================================================================== */
+#game-canvas {
+  touch-action: none;
+}
+
+.fullscreen-top-btn {
+  margin-left: 8px;
+  padding: 5px 11px;
+  font-family: var(--font-osd);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fff3d6;
+  background: rgba(16, 22, 27, 0.88);
+  border: 1px solid rgba(242, 180, 65, 0.55);
+  border-radius: 3px;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.fullscreen-top-btn:hover,
+.fullscreen-top-btn.active {
+  background: rgba(217, 48, 38, 0.45);
+  border-color: var(--amber);
+  color: #ffffff;
+}
+
+.mobile-only-blade {
+  display: none;
+}
+
+body.mobile-mode .mobile-only-blade {
+  display: flex;
+}
+
+.mobile-controls-summary {
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: #f6e7c9;
+  background: rgba(242, 180, 65, 0.11);
+  border-left: 3px solid var(--amber);
+  border-radius: 2px;
+}
+
+/* Aviso discreto de orientacao vertical */
+.mobile-orientation-hint {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top, 8px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 48;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(94vw, 520px);
+  padding: 6px 12px;
+  font-family: var(--font-osd);
+  font-size: 0.72rem;
+  color: #fff3d4;
+  background: rgba(10, 14, 18, 0.92);
+  border: 1px solid rgba(242, 180, 65, 0.58);
+  border-radius: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8);
+}
+
+.mobile-orientation-hint button {
+  background: transparent;
+  border: none;
+  color: var(--amber);
+  font-size: 0.9rem;
+  font-weight: 800;
+  padding: 2px 5px;
+  cursor: pointer;
+}
+
+/* Camada principal de Controles Touch 2-Dedos */
+.mobile-controls {
+  position: fixed;
+  inset: 0;
+  z-index: 16;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.mob-look-pad {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.mob-joystick-zone {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 44%;
+  height: 68%;
+  z-index: 2;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+body.mobile-lefthanded .mob-joystick-zone {
+  left: auto;
+  right: 0;
+}
+
+.mob-hud-widget {
+  position: fixed;
+  z-index: 5;
+  pointer-events: auto;
+  touch-action: none;
+  transform: translate(-50%, -50%);
+  transform-origin: center center;
+}
+
+/* Em modo Mobile, Hotbar aceita toque direto e dicas de teclado somem p/ limpar a tela */
+body.mobile-mode #hud-hotbar {
+  pointer-events: auto;
+}
+
+body.mobile-mode .hotbar-slot {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+body.mobile-mode .combat-key-hints,
+body.mobile-mode #hud-skip-hint,
+body.mobile-mode #pointer-hint {
+  display: none !important;
+}
+
+body.mobile-mode .hud-bottom-left,
+body.mobile-mode .hud-bottom-center,
+body.mobile-mode .hud-ammo-box {
+  z-index: 17;
+  transform-origin: center center;
+}
+
+body.mobile-mode .hud-bottom-left {
+  width: 220px;
+  gap: 4px;
+}
+
+body.mobile-mode .hud-bottom-left .stealth-signature,
+body.mobile-mode .hud-bottom-left #hud-stance,
+body.mobile-mode .hud-bottom-left #hud-flashlight {
+  display: none;
+}
+
+body.mobile-mode .hud-ammo-box {
+  padding: 4px 10px 4px 8px;
+  background: rgba(7, 10, 13, 0.56);
+  border-radius: 3px;
+}
+
+body.mobile-mode .hud-ammo-main {
+  font-size: 1.55rem;
+}
+
+body.mobile-mode .hud-ammo-sub,
+body.mobile-mode .osd-timestamp {
+  display: none;
+}
+
+body.mobile-mode .compass-tape-ticks,
+body.mobile-mode .compass-notch {
+  display: none;
+}
+
+/* Analógico Virtual Esquerdo */
+.mob-joystick-widget {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  pointer-events: auto;
+}
+
+.mob-joy-sprint-badge {
+  padding: 2px 8px;
+  font-family: var(--font-osd);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(242, 224, 184, 0.55);
+  background: rgba(8, 12, 15, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  opacity: 0.45;
+  transition: opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.mob-joy-sprint-badge.active {
+  opacity: 1;
+  color: #0b140d;
+  background: var(--amber);
+  border-color: #fff2c6;
+  box-shadow: 0 0 12px rgba(242, 180, 65, 0.72);
+}
+
+.mob-joy-ring {
+  position: relative;
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at center,
+    rgba(16, 22, 28, 0.36) 0%,
+    rgba(9, 13, 17, 0.72) 76%,
+    rgba(242, 180, 65, 0.14) 100%
+  );
+  border: 2px solid rgba(238, 243, 236, 0.28);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.7), 0 4px 16px rgba(0, 0, 0, 0.6);
+}
+
+.mob-joystick-widget.active .mob-joy-ring {
+  border-color: rgba(242, 180, 65, 0.78);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.75), 0 0 16px rgba(242, 180, 65, 0.28);
+}
+
+.joy-tick {
+  position: absolute;
+  font-size: 0.58rem;
+  color: rgba(242, 180, 65, 0.48);
+  pointer-events: none;
+}
+.joy-tick.up { top: 5px; left: 50%; transform: translateX(-50%); }
+.joy-tick.down { bottom: 5px; left: 50%; transform: translateX(-50%); }
+.joy-tick.left { left: 7px; top: 50%; transform: translateY(-50%); }
+.joy-tick.right { right: 7px; top: 50%; transform: translateY(-50%); }
+
+.mob-joy-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle at 35% 32%, #f7cf78 0%, #c98627 58%, #6e3d11 100%);
+  border: 2px solid rgba(255, 246, 224, 0.85);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.82);
+  pointer-events: none;
+}
+
+/* Botões Circulares Táticos (2 Dedos) */
+.mob-action-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-radius: 50%;
+  color: #f4f7f4;
+  background: radial-gradient(circle at 38% 32%, rgba(28, 36, 42, 0.84), rgba(8, 12, 15, 0.88));
+  border: 1.8px solid rgba(235, 242, 234, 0.32);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.72), inset 0 1px 1px rgba(255, 255, 255, 0.14);
+  font-family: var(--font-osd);
+  cursor: pointer;
+  touch-action: none;
+  transition: transform 0.08s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.mob-action-btn.pressed,
+.mob-action-btn:active {
+  transform: scale(0.92);
+  border-color: var(--amber);
+  background: radial-gradient(circle at center, rgba(217, 48, 38, 0.56), rgba(18, 14, 14, 0.92));
+}
+
+.mob-action-btn.active {
+  border-color: var(--amber);
+  background: radial-gradient(circle at center, rgba(242, 180, 65, 0.42), rgba(18, 16, 12, 0.9));
+  color: #fff6da;
+}
+
+.mob-action-btn.dimmed {
+  opacity: 0.62;
+}
+
+.mob-btn-fire {
+  width: 80px;
+  height: 80px;
+  background: radial-gradient(
+    circle at 36% 32%,
+    rgba(235, 62, 48, 0.86) 0%,
+    rgba(138, 22, 18, 0.9) 62%,
+    rgba(38, 8, 8, 0.94) 100%
+  );
+  border: 2.5px solid rgba(255, 198, 145, 0.78);
+  box-shadow:
+    0 0 20px rgba(217, 48, 38, 0.42),
+    0 6px 18px rgba(0, 0, 0, 0.82),
+    inset 0 0 10px rgba(255, 220, 180, 0.22);
+}
+
+.mob-btn-fire.heavy-ready {
+  border-color: #ffe27a;
+  box-shadow: 0 0 24px rgba(255, 206, 72, 0.92), 0 6px 18px rgba(0, 0, 0, 0.85);
+}
+
+.mob-btn-scope {
+  width: 56px;
+  height: 56px;
+}
+
+.mob-btn-med {
+  width: 52px;
+  height: 52px;
+}
+
+.mob-btn-sm {
+  width: 46px;
+  height: 46px;
+}
+
+.mob-btn-interact {
+  width: 58px;
+  height: 58px;
+  border-color: rgba(242, 180, 65, 0.78);
+}
+
+.mob-btn-remove {
+  width: 44px;
+  height: 44px;
+  border-color: rgba(255, 108, 92, 0.78);
+  background: rgba(52, 14, 14, 0.88);
+}
+
+.mob-btn-icon {
+  font-size: 1.15rem;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.mob-btn-fire .mob-btn-icon {
+  font-size: 1.48rem;
+}
+
+.mob-btn-sm .mob-btn-icon {
+  font-size: 0.98rem;
+}
+
+.mob-btn-lbl {
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.mob-btn-fire .mob-btn-lbl {
+  font-size: 0.64rem;
+}
+
+/* Anéis SVG de progresso (Golpe Pesado, Segurar [E], Segurar [X]) */
+.mob-ring-svg {
+  position: absolute;
+  inset: -3px;
+  width: calc(100% + 6px);
+  height: calc(100% + 6px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.mob-ring-bg {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.08);
+  stroke-width: 3.2;
+}
+
+.mob-ring-arc {
+  fill: none;
+  stroke-width: 3.6;
+  stroke-linecap: round;
+}
+
+.fire-arc {
+  stroke: #ffe066;
+  stroke-dasharray: 226.2;
+  stroke-dashoffset: 226.2;
+}
+
+.interact-arc {
+  stroke: var(--amber);
+  stroke-dasharray: 163.4;
+  stroke-dashoffset: 163.4;
+}
+
+.remove-arc {
+  stroke: #ff6b61;
+  stroke-dasharray: 113.1;
+  stroke-dashoffset: 113.1;
+}
+
+/* Alertas pulsantes de Recarga e Segundo Fôlego */
+@keyframes mobPulseAmber {
+  0%, 100% { box-shadow: 0 0 0 rgba(242, 180, 65, 0); border-color: rgba(242, 180, 65, 0.45); }
+  50% { box-shadow: 0 0 16px rgba(242, 180, 65, 0.85); border-color: #ffe28a; }
+}
+
+@keyframes mobPulseCrimson {
+  0%, 100% { box-shadow: 0 0 0 rgba(255, 71, 59, 0); border-color: rgba(255, 71, 59, 0.55); }
+  50% { box-shadow: 0 0 18px rgba(255, 71, 59, 0.92); border-color: #ffb3ad; }
+}
+
+.mob-action-btn.alert-pulse {
+  animation: mobPulseAmber 1s infinite;
+}
+
+.mob-action-btn.second-wind {
+  animation: mobPulseCrimson 0.85s infinite;
+}
+
+/* Cluster Contextual [E] + [X] */
+.mob-interact-cluster {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  opacity: 0.34;
+  transition: opacity 0.14s ease, filter 0.14s ease;
+}
+
+.mob-interact-cluster.has-target,
+.mob-interact-cluster.preview-visible {
+  opacity: 1 !important;
+  filter: drop-shadow(0 0 10px rgba(242, 180, 65, 0.45));
+}
+
+/* Subcluster da Luneta (Zoom + / - e Prender Respiração) */
+.mob-scope-cluster {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.mob-scope-subcluster {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  background: rgba(6, 10, 14, 0.86);
+  border: 1px solid rgba(111, 211, 232, 0.42);
+  border-radius: 999px;
+}
+
+.mob-mini-pill {
+  padding: 4px 8px;
+  font-family: var(--font-osd);
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #eef3ec;
+  background: rgba(22, 30, 36, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.mob-mini-pill.active,
+.mob-mini-pill:active {
+  color: #08150d;
+  background: #7dffae;
+  border-color: #d6ffe6;
+}
+
+/* Par Rápido [B] Barricar & [Q] Usar */
+.mob-quick-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mob-pill-btn {
+  padding: 6px 10px;
+  font-family: var(--font-osd);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #f4ebd4;
+  background: rgba(11, 15, 19, 0.82);
+  border: 1px solid rgba(242, 180, 65, 0.42);
+  border-radius: 999px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.68);
+  cursor: pointer;
+  touch-action: none;
+  white-space: nowrap;
+}
+
+.mob-pill-btn:active,
+.mob-pill-btn.pressed {
+  transform: scale(0.93);
+  background: rgba(242, 180, 65, 0.35);
+}
+
+/* Barra Tática Superior Mobile */
+.mob-utility-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  background: rgba(8, 12, 15, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.72);
+  max-width: 94vw;
+  flex-wrap: nowrap;
+}
+
+.mob-util-chip {
+  padding: 5px 8px;
+  font-family: var(--font-osd);
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: #e8efe9;
+  background: rgba(20, 27, 33, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mob-util-chip.active {
+  color: #161004;
+  background: var(--amber);
+  border-color: #fff2c4;
+}
+
+.mob-util-chip.active-ir {
+  color: #04190a;
+  background: var(--ir-green);
+  border-color: #cbffd7;
+}
+
+.mob-util-chip.accent {
+  border-color: rgba(111, 211, 232, 0.65);
+  color: #bdefff;
+}
+
+.mob-util-chip.danger {
+  border-color: rgba(255, 95, 84, 0.55);
+  color: #ffb5ad;
+}
+
+/* ==========================================================================
+   EDITOR INTERATIVO DE HUD MOBILE (#mobile-hud-editor & body.hud-editing)
+   ========================================================================== */
+.mobile-hud-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  pointer-events: none;
+}
+
+.mob-editor-grid-guide {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-color: rgba(4, 9, 14, 0.42);
+  background-image:
+    linear-gradient(to right, rgba(111, 211, 232, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(111, 211, 232, 0.12) 1px, transparent 1px);
+  background-size: 5vw 5vh;
+  border: 2px dashed rgba(242, 180, 65, 0.35);
+}
+
+body.hud-editing #hud {
+  z-index: 36;
+}
+
+body.hud-editing #mob-look-pad,
+body.hud-editing #mob-joystick-zone {
+  pointer-events: none !important;
+}
+
+body.hud-editing [data-hud-widget] {
+  pointer-events: auto !important;
+  cursor: grab;
+  outline: 1.5px dashed rgba(111, 211, 232, 0.78);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+body.hud-editing [data-hud-widget].hud-widget-selected {
+  outline: 2.5px solid var(--amber);
+  outline-offset: 5px;
+  box-shadow: 0 0 22px rgba(242, 180, 65, 0.55);
+  z-index: 38 !important;
+}
+
+.mob-editor-panel {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top, 10px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  width: min(500px, 94vw);
+  padding: 10px 14px;
+  background: rgba(8, 13, 17, 0.94);
+  border: 1px solid rgba(111, 211, 232, 0.55);
+  border-top: 3px solid var(--amber);
+  border-radius: 6px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.88);
+  pointer-events: auto;
+}
+
+.mob-editor-panel.collapsed .mob-editor-body {
+  display: none;
+}
+
+.mob-editor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mob-editor-kicker {
+  font-family: var(--font-osd);
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  color: var(--cyan-tac);
+}
+
+.mob-editor-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  color: #ffffff;
+}
+
+.mob-editor-coords {
+  font-family: var(--font-osd);
+  font-size: 0.72rem;
+  color: var(--amber);
+}
+
+.mob-editor-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mob-editor-sliders {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mob-ed-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-family: var(--font-osd);
+  font-size: 0.68rem;
+  color: #dbe4dd;
+}
+
+.mob-ed-field input[type='range'],
+.mob-ed-field select {
+  width: 100%;
+}
+
+.mob-editor-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 0.72rem;
+  color: #cfd8d1;
+}
+
+.mob-editor-toggles label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.mob-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   ADAPTAÇÃO RESPONSIVA PARA RESOLUÇÕES MOBILE (PAISAGEM CURTA & RETRATO)
+   ========================================================================== */
+.game-dialog,
+.lore-paper-sheet {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Celulares na Horizontal (Landscape: ex. 667x375, 844x390, 915x412) */
+@media (max-height: 540px) {
+  .title-screen-backdrop {
+    align-items: flex-start;
+    overflow-y: auto;
+    padding: max(10px, env(safe-area-inset-top, 10px))
+      max(16px, env(safe-area-inset-right, 16px))
+      max(12px, env(safe-area-inset-bottom, 12px))
+      max(18px, env(safe-area-inset-left, 18px));
+    touch-action: pan-y;
+  }
+
+  .title-cam-overlay {
+    top: 8px;
+    right: max(12px, env(safe-area-inset-right, 12px));
+    font-size: 0.64rem;
+  }
+
+  .title-cam-text {
+    display: none;
+  }
+
+  .title-left-column {
+    margin-left: 4px;
+    max-width: min(470px, 92vw);
+    gap: 6px;
+  }
+
+  .brand-kicker {
+    font-size: 0.62rem;
+  }
+
+  .horror-logo {
+    font-size: clamp(1.55rem, 4.2vw, 2.2rem);
+  }
+
+  .horror-subtitle {
+    font-size: 0.68rem;
+  }
+
+  .difficulty-selector-block {
+    padding: 6px 8px;
+  }
+
+  .diff-chip {
+    padding: 4px 7px;
+    font-size: 0.64rem;
+  }
+
+  .blade-nav {
+    gap: 3px;
+  }
+
+  .blade-btn {
+    padding: 6px 12px;
+    font-size: 0.76rem;
+  }
+
+  .title-telemetry-footer {
+    font-size: 0.58rem;
+    margin-top: 2px;
+  }
+
+  .modal-backdrop {
+    padding: 6px max(10px, env(safe-area-inset-right, 10px))
+      6px max(10px, env(safe-area-inset-left, 10px));
+  }
+
+  .game-dialog {
+    max-height: calc(var(--app-vh, 100dvh) - 12px);
+    padding: 12px 16px;
+  }
+
+  .game-dialog h2 {
+    font-size: 1.15rem;
+    margin-bottom: 6px;
+  }
+
+  .hud-top-left,
+  .hud-top-right {
+    top: max(6px, env(safe-area-inset-top, 6px));
+    transform: scale(0.84);
+  }
+
+  .hud-top-left {
+    left: max(8px, env(safe-area-inset-left, 8px));
+    transform-origin: top left;
+  }
+
+  .hud-top-right {
+    right: max(8px, env(safe-area-inset-right, 8px));
+    transform-origin: top right;
+  }
+
+  .hud-top-center {
+    top: max(4px, env(safe-area-inset-top, 4px));
+    transform: translateX(-50%) scale(0.8);
+    transform-origin: top center;
+  }
+
+  .hotbar-slot {
+    width: 42px;
+    height: 42px;
+  }
+
+  .slot-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  .interaction-prompt {
+    top: calc(50% + 22px);
+    padding: 4px 10px;
+  }
+
+  .interact-main-line {
+    font-size: 0.74rem;
+  }
+
+  .hud-toast {
+    top: 64px;
+    font-size: 0.72rem;
+    padding: 4px 14px;
+  }
+
+  .lore-paper-sheet {
+    max-height: calc(var(--app-vh, 100dvh) - 14px);
+    overflow-y: auto;
+    padding: 14px 18px;
+  }
+}
+
+/* Celulares na Vertical / Telas Estreitas (Portrait: <= 760px) */
+@media (max-width: 760px) {
+  .title-screen-backdrop {
+    align-items: flex-start;
+    overflow-y: auto;
+    padding: max(44px, env(safe-area-inset-top, 20px)) 16px 20px 16px;
+    background: linear-gradient(180deg, rgba(3, 5, 7, 0.9) 0%, rgba(4, 7, 10, 0.86) 100%);
+    touch-action: pan-y;
+  }
+
+  .title-cam-overlay {
+    top: max(10px, env(safe-area-inset-top, 10px));
+    left: 14px;
+    right: 14px;
+    justify-content: space-between;
+  }
+
+  .title-cam-text {
+    display: none;
+  }
+
+  .title-left-column {
+    margin-left: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .horror-logo {
+    font-size: clamp(2rem, 9.5vw, 3rem);
+  }
+
+  .diff-chips-row {
+    flex-wrap: wrap;
+  }
+
+  .modal-backdrop {
+    padding: 8px;
+  }
+
+  .game-dialog {
+    width: 96vw;
+    max-height: calc(var(--app-vh, 100dvh) - 16px);
+    padding: 14px 14px;
+  }
+
+  .inv-body-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .settings-grid {
+    grid-template-columns: 1fr !important;
+    gap: 6px !important;
+  }
+
+  .controls-grid-2col,
+  .perks-grid,
+  .ach-grid,
+  .story-puzzle-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .mob-editor-sliders {
+    grid-template-columns: 1fr;
+  }
+
+  .mob-utility-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: 12px;
+  }
+
+  .hotbar-slot {
+    width: 40px;
+    height: 40px;
+  }
+
+  .slot-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .hud-top-center {
+    top: max(4px, env(safe-area-inset-top, 4px));
+    transform: translateX(-50%) scale(0.76);
+    transform-origin: top center;
+  }
+}
+
 

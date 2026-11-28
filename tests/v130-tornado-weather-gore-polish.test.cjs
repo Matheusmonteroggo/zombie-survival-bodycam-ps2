@@ -93,6 +93,7 @@ async function loadV130Modules() {
     player: (await loadMod('player.js')).namespace,
     zombies: (await loadMod('zombies.js')).namespace,
     combat: (await loadMod('combat.js')).namespace,
+    loot: (await loadMod('loot.js')).namespace,
     inventory: (await loadMod('inventory.js')).namespace,
     audio: (await loadMod('audio.js')).namespace
   };
@@ -549,4 +550,97 @@ test('v1.4.3: Hunting Rifle Optical Scope zooms FOV, steadies breath with Shift,
   assert.equal(pc.scopeProgress, 0);
   assert.ok(Math.abs(camera.fov - 76) < 0.2, 'Camera FOV restored to 76° after un-scoping');
 });
+
+test('v1.4.4: Constant Light Topology (ZERO shader-recompile freezes on Lamp toggle, Generator start/stop, Blackout, Day/Night, Molotov, Airdrop & Torn Book)', async () => {
+  const { THREE, config, utils, world, env, player, zombies, combat, loot, inventory } = await loadV130Modules();
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(76, 1.77, 0.1, 120);
+  scene.add(camera);
+  const textures = utils.createPS2TextureLibrary();
+  const collision = new utils.CollisionSystem();
+  const rng = new utils.SeededRNG('PERF-SEED-144');
+
+  const cabin = new world.CabinWorld(scene, collision, textures);
+  const forest = new env.ForestEnvironment(
+    scene,
+    collision,
+    textures,
+    rng,
+    config.CONFIG.GRAPHICS_PRESETS.MEDIUM,
+    'PERF-SEED-144'
+  );
+  const lootMgr = new loot.LootManager(scene, textures, new utils.SeededRNG('LOOT-144'), forest, collision);
+  const pc = new player.PlayerController(camera, scene, { addEventListener() {}, requestPointerLock() {} }, collision, { fov: 76, headBob: true }, textures);
+  const zm = new zombies.ZombieManager(scene, collision, cabin, forest, textures, { gore: true });
+  const inv = new inventory.InventorySystem();
+  const cs = new combat.CombatSystem(scene, camera, pc, inv, zm, cabin, collision, textures, { gore: true });
+
+  function snapshotLightSignature() {
+    let visiblePoint = 0;
+    let totalPoint = 0;
+    let visibleSpot = 0;
+    let totalSpot = 0;
+    scene.traverse((obj) => {
+      if (obj.isPointLight) {
+        totalPoint++;
+        if (isEffectivelyVisible(obj, scene)) visiblePoint++;
+      } else if (obj.isSpotLight) {
+        totalSpot++;
+        if (isEffectivelyVisible(obj, scene)) visibleSpot++;
+      }
+    });
+    return `${visiblePoint}/${totalPoint}|${visibleSpot}/${totalSpot}`;
+  }
+
+  const baselineSig = snapshotLightSignature();
+  const [ptCounts, spCounts] = baselineSig.split('|');
+  const [visPt, totPt] = ptCounts.split('/').map(Number);
+  const [visSp, totSp] = spCounts.split('/').map(Number);
+  assert.equal(visPt, totPt, 'Every PointLight starts visible=true (off lights use intensity=0)');
+  assert.equal(visSp, totSp, 'Every SpotLight starts visible=true (off lights use intensity=0)');
+
+  // 1. Toggle every Cabin Lamp OFF and ON
+  for (const lamp of cabin.lamps) {
+    cabin.toggleLamp(lamp);
+    cabin.update(0.016, true, 0.0);
+    assert.equal(snapshotLightSignature(), baselineSig, `Lamp ${lamp.id} toggle caused zero light topology change`);
+    cabin.toggleLamp(lamp);
+    cabin.update(0.016, true, 0.0);
+    assert.equal(snapshotLightSignature(), baselineSig);
+  }
+
+  // 2. Activate & Stop Diesel Generator + Blackout
+  cabin.blackoutActive = true;
+  cabin.update(0.016, true, 0.0);
+  assert.equal(snapshotLightSignature(), baselineSig, 'Blackout caused zero light topology change');
+  assert.equal(cabin.lamps[0].light.intensity, 0);
+
+  cabin.generator.isRunning = true;
+  cabin.update(0.016, true, 0.0);
+  assert.equal(snapshotLightSignature(), baselineSig, 'Starting Generator caused zero light topology change');
+  assert.ok(cabin.generator.floodLights[0].intensity > 3.0, 'Generator floodlight illuminates exterior');
+
+  cabin.generator.isRunning = false;
+  cabin.blackoutActive = false;
+  cabin.update(0.016, false, 1.0);
+  assert.equal(snapshotLightSignature(), baselineSig, 'Stopping Generator & Daylight transition caused zero light topology change');
+  assert.equal(cabin.generator.floodLights[0].intensity, 0);
+
+  // 3. Molotov fire zone ignite & expire + Supply Drop + Elias Torn Book
+  cs.igniteFireZone(new THREE.Vector3(3, 0, 8));
+  cs.update(0.016);
+  assert.equal(snapshotLightSignature(), baselineSig, 'Molotov ignition uses pooled PointLight (zero topology change)');
+  assert.ok(cs.fireLightPool[0].intensity > 1.0);
+
+  lootMgr.spawnSupplyDrop(20, 20);
+  lootMgr.update(0.016);
+  assert.equal(snapshotLightSignature(), baselineSig, 'Supply Drop flare uses pooled PointLight (zero topology change)');
+  assert.ok(lootMgr.airdropFlareLight.intensity > 1.0);
+
+  cabin.spawnEliasTornBook();
+  cabin.spawnBasementStoryFragment();
+  cabin.update(0.016, true, 0.0);
+  assert.equal(snapshotLightSignature(), baselineSig, 'Spawning Torn Book & Story Fragment adds zero PointLights');
+});
+
 

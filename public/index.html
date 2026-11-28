@@ -2,9 +2,16 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#050709" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>NOITE NA MATA — BODYCAM SURVIVAL PS2</title>
-  <link rel="stylesheet" href="./style.css?v=1.4.3" />
+  <link rel="stylesheet" href="./style.css?v=1.5.3" />
   <script type="importmap">
     {
       "imports": {
@@ -212,7 +219,7 @@
     </div>
 
     <!-- CANTO INFERIOR ESQUERDO: Barras Inclinadas de Jogo + Icones Taticos -->
-    <div class="hud-bottom-left">
+    <div class="hud-bottom-left" data-hud-widget="vitals">
       <div class="status-alerts-row">
         <span id="hud-bleeding-pill" class="alert-chip bleed hidden">🩸 HEMORRAGIA</span>
         <span id="hud-adrenaline-pill" class="alert-chip adren hidden">⚡ ADRENALINA</span>
@@ -259,7 +266,7 @@
     </div>
 
     <!-- CENTRO INFERIOR: Cinturao Rapido de Armas e Utilitarios (1–6) -->
-    <div class="hud-bottom-center">
+    <div class="hud-bottom-center" data-hud-widget="hotbar">
       <div id="hotbar-equipped-label" class="equipped-callsign">MÃOS LIVRES</div>
       <div id="hud-hotbar" class="hotbar-row"></div>
       <div class="combat-key-hints">
@@ -272,10 +279,179 @@
     </div>
 
     <!-- CANTO INFERIOR DIREITO: Leitor FPS de Municao / Arma -->
-    <div id="hud-ammo-box" class="hud-ammo-box hidden">
+    <div id="hud-ammo-box" class="hud-ammo-box hidden" data-hud-widget="ammo">
       <div id="hud-weapon-tag" class="hud-weapon-tag">PISTOLA 9MM</div>
       <div id="hud-ammo-main" class="hud-ammo-main">12 <span class="ammo-sep">/</span> 28</div>
       <div id="hud-ammo-sub" class="hud-ammo-sub"><kbd>R</kbd> RECARREGAR</div>
+    </div>
+
+    <!-- CAMADA TÁTICA MOBILE 2-DEDOS (ANALÓGICO + MIRA TOUCH + BOTÕES CONFIGURÁVEIS) -->
+    <div id="mobile-controls" class="mobile-controls hidden" aria-label="Controles Mobile">
+      <!-- Área de Mira Livre com o Polegar Direito -->
+      <div id="mob-look-pad" class="mob-look-pad"></div>
+      <!-- Zona Flutuante de Captura do Analógico Esquerdo -->
+      <div id="mob-joystick-zone" class="mob-joystick-zone"></div>
+
+      <!-- 1. Analógico Virtual Esquerdo com Auto-Sprint -->
+      <div id="mob-widget-joystick" class="mob-hud-widget mob-joystick-widget" data-hud-widget="joystick">
+        <div id="mob-joy-sprint-badge" class="mob-joy-sprint-badge">🏃 SPRINT</div>
+        <div id="mob-joy-ring" class="mob-joy-ring">
+          <span class="joy-tick up">▲</span>
+          <span class="joy-tick right">▸</span>
+          <span class="joy-tick down">▾</span>
+          <span class="joy-tick left">◂</span>
+          <div id="mob-joy-knob" class="mob-joy-knob"></div>
+        </div>
+      </div>
+
+      <!-- 2. Gatilho Principal (Atirar / Golpe Pesado + Arrastar p/ Mirar com 2 Dedos!) -->
+      <div class="mob-hud-widget" data-hud-widget="fire">
+        <button id="mob-btn-fire" type="button" class="mob-action-btn mob-btn-fire" aria-label="Atirar ou Golpear">
+          <svg class="mob-ring-svg" viewBox="0 0 80 80" aria-hidden="true">
+            <circle class="mob-ring-bg" cx="40" cy="40" r="36" />
+            <circle id="mob-fire-charge-arc" class="mob-ring-arc fire-arc" cx="40" cy="40" r="36" />
+          </svg>
+          <span id="mob-fire-icon" class="mob-btn-icon">🪓</span>
+          <span id="mob-fire-label" class="mob-btn-lbl">GOLPE</span>
+        </button>
+      </div>
+
+      <!-- 3. Mira Óptica / Luneta Mil-Dot + Subcluster de Zoom e Fôlego -->
+      <div class="mob-hud-widget mob-scope-cluster" data-hud-widget="scope">
+        <div id="mob-scope-subcluster" class="mob-scope-subcluster hidden">
+          <button id="mob-btn-zoom-in" type="button" class="mob-mini-pill" aria-label="Aumentar Zoom">＋</button>
+          <button id="mob-btn-zoom-out" type="button" class="mob-mini-pill" aria-label="Reduzir Zoom">－</button>
+          <button id="mob-btn-hold-breath" type="button" class="mob-mini-pill breath-pill" aria-label="Prender Respiração">🫁 AR</button>
+        </div>
+        <button id="mob-btn-scope" type="button" class="mob-action-btn mob-btn-scope" aria-label="Mira ou Luneta">
+          <span class="mob-btn-icon">🔭</span>
+          <span id="mob-scope-label" class="mob-btn-lbl">MIRA</span>
+        </button>
+      </div>
+
+      <!-- 4. Recarregar / Reparar [R] -->
+      <div class="mob-hud-widget" data-hud-widget="reload">
+        <button id="mob-btn-reload" type="button" class="mob-action-btn mob-btn-med" aria-label="Recarregar ou Reparar">
+          <span class="mob-btn-icon">🔄</span>
+          <span class="mob-btn-lbl">RECARG</span>
+        </button>
+      </div>
+
+      <!-- 5. Ação Contextual Inteligente [E] (Toque/Segurar) + [X] Arrancar Tábua -->
+      <div id="mob-widget-interact" class="mob-hud-widget mob-interact-cluster" data-hud-widget="interact">
+        <button id="mob-btn-interact" type="button" class="mob-action-btn mob-btn-interact" aria-label="Interagir">
+          <svg class="mob-ring-svg" viewBox="0 0 60 60" aria-hidden="true">
+            <circle class="mob-ring-bg" cx="30" cy="30" r="26" />
+            <circle id="mob-interact-hold-arc" class="mob-ring-arc interact-arc" cx="30" cy="30" r="26" />
+          </svg>
+          <span class="mob-btn-icon">✋</span>
+          <span id="mob-interact-label" class="mob-btn-lbl">AÇÃO [E]</span>
+        </button>
+        <button id="mob-btn-remove-plank" type="button" class="mob-action-btn mob-btn-remove hidden" aria-label="Arrancar Tábua">
+          <svg class="mob-ring-svg" viewBox="0 0 44 44" aria-hidden="true">
+            <circle class="mob-ring-bg" cx="22" cy="22" r="18" />
+            <circle id="mob-remove-hold-arc" class="mob-ring-arc remove-arc" cx="22" cy="22" r="18" />
+          </svg>
+          <span class="mob-btn-lbl">✕ TÁBUA</span>
+        </button>
+      </div>
+
+      <!-- 6. Pular, Agachar e Empurrão Tático [V] -->
+      <div class="mob-hud-widget" data-hud-widget="jump">
+        <button id="mob-btn-jump" type="button" class="mob-action-btn mob-btn-sm" aria-label="Pular">
+          <span class="mob-btn-icon">⤴</span>
+          <span class="mob-btn-lbl">PULAR</span>
+        </button>
+      </div>
+
+      <div class="mob-hud-widget" data-hud-widget="crouch">
+        <button id="mob-btn-crouch" type="button" class="mob-action-btn mob-btn-sm" aria-label="Agachar">
+          <span class="mob-btn-icon">🧎</span>
+          <span class="mob-btn-lbl">AGACH</span>
+        </button>
+      </div>
+
+      <div class="mob-hud-widget" data-hud-widget="shove">
+        <button id="mob-btn-shove" type="button" class="mob-action-btn mob-btn-sm" aria-label="Empurrão Tático">
+          <span class="mob-btn-icon">🥾</span>
+          <span class="mob-btn-lbl">EMP [V]</span>
+        </button>
+      </div>
+
+      <!-- 7. Atalhos Rápidos: Barricar [B] & Usar Cura [Q] -->
+      <div class="mob-hud-widget mob-quick-pair" data-hud-widget="quickActions">
+        <button id="mob-btn-barricade" type="button" class="mob-pill-btn" aria-label="Barricar Rápido">🔨 BARRICAR</button>
+        <button id="mob-btn-quick-heal" type="button" class="mob-pill-btn" aria-label="Usar Item Rápido">💊 USAR</button>
+      </div>
+
+      <!-- 8. Barra Tática Superior (Luz, IR, Mochila, Perks, HUD Editor, Tela Cheia, Pausa) -->
+      <div class="mob-hud-widget mob-utility-bar" data-hud-widget="utilityBar">
+        <button id="mob-btn-flashlight" type="button" class="mob-util-chip" title="Lanterna">🔦 LUZ</button>
+        <button id="mob-btn-ir" type="button" class="mob-util-chip" title="Visão Noturna IR">🟢 IR</button>
+        <button id="mob-btn-backpack" type="button" class="mob-util-chip" title="Mochila">🎒 ITENS</button>
+        <button id="mob-btn-perks" type="button" class="mob-util-chip" title="Habilidades e Diários">⭐ PERKS</button>
+        <button id="mob-btn-skip-day" type="button" class="mob-util-chip hidden" title="Avançar para a Noite">🌙 NOITE</button>
+        <button id="mob-btn-coop-board" type="button" class="mob-util-chip hidden" title="Placar Co-op">📊</button>
+        <button id="mob-btn-coop-chat" type="button" class="mob-util-chip hidden" title="Rádio Chat">💬</button>
+        <button id="mob-btn-hud-editor" type="button" class="mob-util-chip accent" title="Configurar HUD Mobile">🎛 HUD</button>
+        <button id="mob-btn-fullscreen" type="button" class="mob-util-chip" title="Tela Cheia">⛶</button>
+        <button id="mob-btn-pause" type="button" class="mob-util-chip danger" title="Pausar">⏸</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DICA DISCRETA DE ROTAÇÃO QUANDO EM MODO RETRATO -->
+  <div id="mobile-orientation-hint" class="mobile-orientation-hint hidden">
+    <span>↻ Gire o celular na horizontal + toque em <strong>⛶ Tela Cheia</strong> para melhor visão!</span>
+    <button id="btn-dismiss-orientation" type="button" aria-label="Fechar aviso">✕</button>
+  </div>
+
+  <!-- EDITOR INTERATIVO DE HUD MOBILE (ARRASTAR, ESCALA, OPACIDADE & PRESETS) -->
+  <div id="mobile-hud-editor" class="mobile-hud-editor hidden">
+    <div class="mob-editor-grid-guide" aria-hidden="true"></div>
+    <div id="mob-editor-panel" class="mob-editor-panel">
+      <div class="mob-editor-header">
+        <div>
+          <div class="mob-editor-kicker">EDITOR TÁTICO 2-DEDOS // ARRASTE QUALQUER BOTÃO</div>
+          <div class="mob-editor-title-row">
+            <strong id="mob-editor-selected-name">Gatilho Principal</strong>
+            <span id="mob-editor-coords" class="mob-editor-coords">X 85% · Y 71%</span>
+          </div>
+        </div>
+        <button id="btn-mob-editor-collapse" type="button" class="mob-mini-pill">▲ RECOLHER</button>
+      </div>
+
+      <div class="mob-editor-body">
+        <div class="mob-editor-sliders">
+          <label class="mob-ed-field">
+            <span>Tamanho: <strong id="lbl-mob-widget-scale">106%</strong></span>
+            <input id="rng-mob-widget-scale" type="range" min="60" max="165" step="2" value="106" />
+          </label>
+          <label class="mob-ed-field">
+            <span>Opacidade: <strong id="lbl-mob-widget-opacity">95%</strong></span>
+            <input id="rng-mob-widget-opacity" type="range" min="25" max="100" step="5" value="95" />
+          </label>
+          <label class="mob-ed-field">
+            <span>Layout Rápido:</span>
+            <select id="sel-mob-hud-preset">
+              <option value="ergonomic_2thumb">Padrão Confortável (2 Dedos)</option>
+              <option value="compact">Compacto (Telas Menores)</option>
+              <option value="lefthanded">Canhoto (Invertido)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="mob-editor-toggles">
+          <label><input id="chk-mob-floating-stick" type="checkbox" checked /> Analógico Flutuante</label>
+          <label><input id="chk-mob-auto-sprint" type="checkbox" checked /> Auto-Correr ao Empurrar</label>
+          <label><input id="chk-mob-fire-aim" type="checkbox" checked /> Mirar Arrastando no Botão Fogo</label>
+        </div>
+
+        <div class="mob-editor-actions">
+          <button id="btn-mob-hud-reset" type="button" class="game-btn">RESTAURAR PADRÃO</button>
+          <button id="btn-mob-hud-save" type="button" class="game-btn primary">✓ SALVAR HUD</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -429,11 +605,13 @@
   <!-- TELA DE TÍTULO ESTILO JOGO SURVIVAL HORROR PS2 (SOBRE A CÂMERA 3D AO VIVO) -->
   <div id="main-menu" class="title-screen-backdrop">
     <div class="title-cam-overlay">
-      <span class="rec-dot"></span> <span>CAM_EXT_04 // SINAL DE VIGILÂNCIA DA CABANA // 2026-11-27</span>
+      <span class="rec-dot"></span>
+      <span class="title-cam-text">CAM_EXT_04 // SINAL DE VIGILÂNCIA DA CABANA // 2026-11-27</span>
+      <button id="btn-menu-fullscreen" type="button" class="fullscreen-top-btn">⛶ TELA CHEIA</button>
     </div>
 
     <div class="title-left-column">
-      <div class="brand-kicker">AXON TACTICAL ARCHIVE // BUILD 1.4.3</div>
+      <div class="brand-kicker">AXON TACTICAL ARCHIVE // BUILD 1.5.3</div>
       <h1 id="menu-title" class="horror-logo">NOITE NA MATA</h1>
       <p id="menu-subtitle" class="horror-subtitle">BODYCAM SURVIVAL HORROR // PS2 EDITION</p>
 
@@ -468,6 +646,10 @@
         <button id="btn-open-settings" class="blade-btn">
           <span class="blade-arrow">▸</span>
           <span class="blade-label">OPÇÕES DE VÍDEO, ÁUDIO &amp; LENTE</span>
+        </button>
+        <button id="btn-menu-hud-editor" class="blade-btn mobile-only-blade">
+          <span class="blade-arrow">▸</span>
+          <span class="blade-label">📱 CONFIGURAR HUD MOBILE (2 DEDOS)</span>
         </button>
         <button id="btn-open-controls" class="blade-btn">
           <span class="blade-arrow">▸</span>
@@ -552,6 +734,8 @@
         <button id="btn-pause-skills" class="blade-btn"><span class="blade-arrow">▸</span><span class="blade-label">HABILIDADES &amp; DIÁRIOS [K]</span></button>
         <button id="btn-pause-skip-day" class="blade-btn"><span class="blade-arrow">▸</span><span class="blade-label">AVANÇAR PARA O ANOITECER [T]</span></button>
         <button id="btn-pause-settings" class="blade-btn"><span class="blade-arrow">▸</span><span class="blade-label">CONFIGURAÇÕES</span></button>
+        <button id="btn-pause-hud-editor" class="blade-btn"><span class="blade-arrow">▸</span><span class="blade-label">📱 CONFIGURAR HUD MOBILE</span></button>
+        <button id="btn-pause-fullscreen" class="blade-btn"><span class="blade-arrow">▸</span><span class="blade-label">⛶ TELA CHEIA</span></button>
         <button id="btn-pause-controls" class="blade-btn"><span class="blade-arrow">▸</span><span class="blade-label">CONTROLES</span></button>
         <button id="btn-quit-menu" class="blade-btn danger"><span class="blade-arrow">▸</span><span class="blade-label">ENCERRAR SESSÃO</span></button>
       </div>
@@ -601,6 +785,22 @@
 
         <label for="inp-seed">Seed da Floresta (vazio = aleatória)</label>
         <input id="inp-seed" type="text" maxlength="20" placeholder="Ex: MATA-1999" />
+
+        <label for="sel-mobile-mode">Controles &amp; HUD Mobile (Toque)</label>
+        <select id="sel-mobile-mode">
+          <option value="auto">Automático (Detecta Celular/Tablet)</option>
+          <option value="on">Sempre Ativado</option>
+          <option value="off">Desativado (Apenas Teclado/Mouse)</option>
+        </select>
+
+        <label for="rng-touch-sens">Sensibilidade da Mira no Toque (<span id="lbl-touch-sens-val">1.0</span>)</label>
+        <input id="rng-touch-sens" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
+
+        <label for="chk-touch-invert">Inverter Eixo Y no Toque</label>
+        <input id="chk-touch-invert" type="checkbox" />
+
+        <label>Posição, Tamanho e Opacidade da HUD</label>
+        <button id="btn-settings-hud-editor" type="button" class="game-btn">📱 PERSONALIZAR HUD MOBILE</button>
       </div>
 
       <p class="settings-note">
@@ -619,6 +819,9 @@
     <div class="game-dialog wide-dialog">
       <div class="dialog-kicker">MANUAL DE CAMPO // AXON-BC03</div>
       <h2>CONTROLES DE SOBREVIVÊNCIA</h2>
+      <div class="mobile-controls-summary">
+        <strong>📱 MODO CELULAR (2 DEDOS):</strong> Polegar esquerdo move no <strong>Analógico</strong> (empurre até o topo para <strong>Auto-Correr</strong>) • Polegar direito gira a câmera e <strong>continua mirando mesmo segurando o botão FOGO/GOLPE</strong> • Use <strong>🎛 HUD</strong> para reposicionar e redimensionar qualquer botão e <strong>⛶</strong> para Tela Cheia!
+      </div>
       <div class="controls-grid-2col">
         <div class="ctrl-item"><kbd>WASD</kbd> <span>Movimentar</span></div>
         <div class="ctrl-item"><kbd>SHIFT</kbd> / <kbd>C</kbd> <span>Correr • Agachar</span></div>
@@ -683,6 +886,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="./js/main.js?v=1.4.3"></script>
+  <script type="module" src="./js/main.js?v=1.5.3"></script>
 </body>
 </html>

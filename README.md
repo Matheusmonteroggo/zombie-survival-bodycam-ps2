@@ -1,4 +1,4 @@
-# NOITE NA MATA — BODYCAM SURVIVAL HORROR (PS2 EDITION) `v1.4.3`
+# NOITE NA MATA — BODYCAM SURVIVAL HORROR (PS2 EDITION) `v1.1.0`
 
 Jogo 3D de terror e sobrevivência em primeira pessoa para navegador (**WebGL / Three.js + Física Ragdoll Cannon-es + Co-op Online Socket.IO**), combinando **estética low-poly de PlayStation 2** (texturas pixeladas procedurais `nearest-neighbor`, neblina densa, scanlines CRT) com **imersão claustrofóbica de câmera corporal (Bodycam AXON)** (distorção fisheye barrel, aberração cromática, ruído VHS, glitch de impacto e Visão Noturna Infravermelha `[N]`).
 
@@ -6,7 +6,7 @@ Jogo 3D de terror e sobrevivência em primeira pessoa para navegador (**WebGL / 
 
 ## Sumário
 
-1. [Destaques da Edição Completa `v1.4.3` (100% GDD + Co-op Total)](#1-destaques-da-edição-completa-v143-100-gdd--co-op-total)
+1. [Destaques da Edição Completa `v1.1.0` (100% GDD + Co-op Total)](#1-destaques-da-edição-completa-v110-100-gdd--co-op-total)
 2. [Como Instalar e Rodar Localmente](#2-como-instalar-e-rodar-localmente)
 3. [Como Fazer Deploy (Produção / Nuvem)](#3-como-fazer-deploy-produção--nuvem)
 4. [Controles do Jogo](#4-controles-do-jogo)
@@ -16,16 +16,8 @@ Jogo 3D de terror e sobrevivência em primeira pessoa para navegador (**WebGL / 
 
 ---
 
-## 1. Destaques da Edição Completa `v1.4.3` (100% GDD + Co-op Total)
+## 1. Destaques da Edição Completa `v1.1.0` (100% GDD + Co-op Total)
 
-- **Pacote de Áudio Real & Vozes PT-BR (`v1.4.x`):**
-  - **83 arquivos de áudio reais** versionados em `public/assets/audio/`: 6 loops ambientes contínuos, 38+ SFX e vozes dubladas em português para o rádio militar VHF 142.8 MHz, o Sargento Elias e os diários de Lore.
-  - **Motor híbrido sample + procedural:** o jogo carrega os arquivos reais quando presentes e mantém o sintetizador Web Audio como fallback automático; o operador da bodycam permanece 100% silencioso.
-  - **Rifle de Caça .308 com luneta Mil-Dot:** zoom variável, respiração segurada com `Shift` e malha 1ª pessoa oculta durante a mira.
-- **Clima Extremo & Física de Impacto (`v1.2.x` / `v1.3.x`):**
-  - **Supercélula com tornado F4** formado por seed da partida, chuva inclinada pelo vento, muffling de furtividade e sucção de zumbis ao ar livre.
-  - **Knockback suave sem teleporte**, ragdolls estáveis, headshot pesado com destruição craniana e zero olhos/boca flutuantes.
-  - **Poço Antigo (hidratação), Lareira (calor) e Adrenalina Second-Wind Shove** integrados ao metabolismo do sobrevivente.
 - **Física de Colisões Orientadas (OBB) & Hitboxes Completas (`v1.1.0`):**
   - Sistema híbrido **AABB + OBB rotacionado + Cilindros** para jogador, ragdolls Cannon-es, projéteis e malha de navegação `NavGrid` dos zumbis.
   - Colisores dinâmicos nas **janelas** (folha superior fixa sempre sólida; folha inferior bloqueia quando fechada ou barricada e libera passagem agachada quando aberta) e **folhas de porta orientadas (OBB)** sem caixas fantasmas diagonais.
@@ -144,7 +136,6 @@ zombie-survival/
 ├── public/
 │   ├── index.html            # HUD Bodycam OSD, Tela PS2 de Loading, Placar [Tab] e Modais
 │   ├── style.css             # Estilização tática CRT/PS2 sem dependências externas
-│   ├── assets/audio/         # 83 samples reais: loops ambientes, SFX 3D e vozes PT-BR
 │   └── js/
 │       ├── main.js           # Loop principal, orquestração de estados, NPC Vigia e eventos globais
 │       ├── config.js         # Constantes de gameplay, presets gráficos PS2 e dicionário i18n (pt-BR / en)
@@ -159,12 +150,9 @@ zombie-survival/
 │       ├── combat.js         # Balística raycast, golpes leves/pesados, gore, ragdoll cannon-es, fogo e granadas
 │       ├── progression.js    # XP/Níveis, Perks, Uniformes/Skins, Diários de Lore, Conquistas e Dificuldades
 │       ├── postfx.js         # Pipeline GLSL Bodycam (fisheye, aberração cromática, grão VHS, IR noturno)
-│       ├── audio.js          # Motor híbrido (samples reais + síntese Web Audio), posicional 3D e vozes PT-BR
+│       ├── audio.js          # Sintetizador Web Audio API 100% procedural e posicional 3D
 │       ├── network.js        # Cliente Socket.IO Co-op, interpolação de aliados 3D, revive, FF e placar
 │       └── ui.js             # Gerenciador de HUD diegético, inventário, abas [K], loading e placar
-├── scripts/check-deps.cjs    # Auto-instala dependências no primeiro npm start
-├── Dockerfile                # Imagem Node 22 Alpine para deploy
-├── render.yaml / fly.toml    # Blueprints de deploy (Render / Fly.io)
 └── tests/                    # Testes automatizados (Node test runner + JSDOM + Socket.IO)
 ```
 
@@ -192,8 +180,7 @@ zombie-survival/
 
 ## 7. Créditos e Licenças
 
-- **Código, Shaders GLSL, Modelos Low-Poly Procedurais, Texturas Pixeladas e Síntese de Áudio:** Desenvolvidos originalmente para o projeto *Noite na Mata — Bodycam PS2*.
-- **Pacote de Vozes e SFX Reais:** Produzido para este projeto com ElevenLabs e versionado em `public/assets/audio/` (consulte `ELEVENLABS_AUDIO_PACK_GUIDE.md` para regenerar o pacote).
+- **Código, Shaders GLSL, Modelos Low-Poly Procedurais, Texturas Pixeladas e Síntese de Áudio:** Desenvolvidos originalmente para o projeto *Noite na Mata — Bodycam PS2* (zero assets proprietários externos).
 - **Bibliotecas Open-Source utilizadas:**
   - [Three.js](https://threejs.org/) — Licença MIT
   - [cannon-es](https://github.com/pmndrs/cannon-es) — Licença MIT

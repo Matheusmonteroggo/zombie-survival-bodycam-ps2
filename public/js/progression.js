@@ -1,4 +1,4 @@
-import { CONFIG } from './config.js?v=1.4.3';
+import { CONFIG } from './config.js?v=1.5.3';
 
 const PROFILE_KEY = 'bodycam_ps2_survivor_profile_v2';
 

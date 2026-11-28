@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js?v=1.4.3';
-import { clamp, lerp } from './utils.js?v=1.4.3';
+import { CONFIG } from './config.js?v=1.5.3';
+import { clamp, lerp } from './utils.js?v=1.5.3';
 
 export const ZOMBIE_CLASSES = {
   WALKER: {
@@ -392,15 +392,21 @@ function shapedZombieGeometry(kind, width, height, depth, classKey = 'WALKER') {
   return new THREE.BoxGeometry(width, height, depth);
 }
 
-// Grade A* 2D centrada na cabana [-24..24] com passo 0.80m (61x61 celulas)
+// Grade A* 2D de alta resolucao centrada na cabana [-24..24] com passo 0.40m (121x121 celulas)
 class CabinNavGrid {
   constructor() {
     this.minX = -24.0;
     this.minZ = -24.0;
-    this.cellSize = 0.80;
-    this.cols = 61;
-    this.rows = 61;
-    this.costs = new Uint8Array(this.cols * this.rows); // 0 = bloqueado, 1 = livre, 9 = porta/janela fechada
+    this.cellSize = 0.40;
+    this.cols = 121;
+    this.rows = 121;
+    const total = this.cols * this.rows;
+    this.costs = new Uint8Array(total); // 0 = bloqueado, 1 = livre, 9 = porta/janela fechada
+    this._gScore = new Float32Array(total);
+    this._parent = new Int32Array(total);
+    this._closed = new Uint8Array(total);
+    this._heapIdx = new Int32Array(total + 4);
+    this._heapF = new Float32Array(total + 4);
   }
 
   worldToCell(x, z) {
@@ -416,67 +422,148 @@ class CabinNavGrid {
     };
   }
 
-  rebuild(collision, entryPoints) {
-    this.costs.fill(1);
+  // Impede ensureWalkable de atravessar paredes divisórias ou externas da cabana
+  sameWallPartition(ax, az, bx, bz) {
+    const crossesX = (wallX, minZ, maxZ) =>
+      (ax < wallX) !== (bx < wallX) &&
+      Math.min(az, bz) <= maxZ + 0.05 &&
+      Math.max(az, bz) >= minZ - 0.05;
+    const crossesZ = (wallZ, minX, maxX) =>
+      (az < wallZ) !== (bz < wallZ) &&
+      Math.min(ax, bx) <= maxX + 0.05 &&
+      Math.max(ax, bx) >= minX - 0.05;
 
-    for (let cz = 0; cz < this.rows; cz++) {
-      const wz = this.minZ + cz * this.cellSize;
-      for (let cx = 0; cx < this.cols; cx++) {
-        const wx = this.minX + cx * this.cellSize;
-        let blocked = false;
-        for (const b of collision.boxes) {
-          if (b.active === false) continue;
-          if (b.tag === 'door' || String(b.tag).startsWith('window-')) continue;
-          if (b.maxY <= 0.32 || b.minY >= 1.65) continue;
-          if (
-            wx >= b.minX - 0.28 &&
-            wx <= b.maxX + 0.28 &&
-            wz >= b.minZ - 0.28 &&
-            wz <= b.maxZ + 0.28
-          ) {
-            blocked = true;
-            break;
-          }
+    if (crossesX(-6.0, -5.0, 5.0) || crossesX(6.0, -5.0, 5.0)) return false;
+    if (crossesZ(-5.0, -6.0, 6.0) || crossesZ(5.0, -6.0, 6.0)) return false;
+    if (crossesZ(-0.2, -6.0, -1.2)) return false;
+    if (crossesX(-1.2, -5.0, -0.2)) return false;
+    if (crossesX(1.5, -5.0, -1.8)) return false;
+    if (crossesZ(-1.8, -1.2, 1.5)) return false;
+    return true;
+  }
+
+  carveSegment(ax, az, bx, bz, cost, steps = 6) {
+    for (let t = 0; t <= steps; t++) {
+      const u = t / steps;
+      const px = lerp(ax, bx, u);
+      const pz = lerp(az, bz, u);
+      const { cx, cz } = this.worldToCell(px, pz);
+      this.costs[cz * this.cols + cx] = cost;
+    }
+  }
+
+  rebuild(collision, entryPoints = [], interiorPortals = []) {
+    this.costs.fill(1);
+    const invCell = 1 / this.cellSize;
+
+    if (collision.boxes) {
+      for (let i = 0; i < collision.boxes.length; i++) {
+        const b = collision.boxes[i];
+        if (b.active === false) continue;
+        if (b.maxY <= 0.32 || b.minY >= 1.65) continue;
+        const tag = String(b.tag || '');
+        if (
+          tag === 'door' ||
+          tag.startsWith('window-') ||
+          tag.startsWith('door-barricade-')
+        ) {
+          continue;
         }
-        if (!blocked && collision.obbs) {
-          for (const o of collision.obbs) {
-            if (o.active === false || String(o.tag).startsWith('door-leaf-')) continue;
-            if (o.maxY <= 0.32 || o.minY >= 1.65) continue;
-            const rx = wx - o.cx;
-            const rz = wz - o.cz;
-            const lx = rx * o.cos - rz * o.sin;
-            const lz = rx * o.sin + rz * o.cos;
-            if (Math.abs(lx) <= o.hx + 0.26 && Math.abs(lz) <= o.hz + 0.26) {
-              blocked = true;
-              break;
-            }
+        const cx0 = Math.max(0, Math.ceil((b.minX - 0.21 - this.minX) * invCell));
+        const cx1 = Math.min(this.cols - 1, Math.floor((b.maxX + 0.21 - this.minX) * invCell));
+        const cz0 = Math.max(0, Math.ceil((b.minZ - 0.21 - this.minZ) * invCell));
+        const cz1 = Math.min(this.rows - 1, Math.floor((b.maxZ + 0.21 - this.minZ) * invCell));
+        for (let cz = cz0; cz <= cz1; cz++) {
+          const rowOff = cz * this.cols;
+          for (let cx = cx0; cx <= cx1; cx++) {
+            this.costs[rowOff + cx] = 0;
           }
-        }
-        if (!blocked && collision.cylinders) {
-          for (const c of collision.cylinders) {
-            if (c.active === false) continue;
-            if (c.maxY <= 0.32 || c.minY >= 1.65) continue;
-            if (Math.hypot(wx - c.x, wz - c.z) <= c.r + 0.24) {
-              blocked = true;
-              break;
-            }
-          }
-        }
-        if (blocked) {
-          this.costs[cz * this.cols + cx] = 0;
         }
       }
     }
 
+    if (collision.obbs) {
+      for (let i = 0; i < collision.obbs.length; i++) {
+        const o = collision.obbs[i];
+        if (o.active === false) continue;
+        if (o.maxY <= 0.32 || o.minY >= 1.65) continue;
+        const isDoorLeaf = String(o.tag || '').startsWith('door-leaf-');
+        const margin = isDoorLeaf ? 0.08 : 0.20;
+        const rad = Math.hypot(o.hx + margin, o.hz + margin);
+        const cx0 = Math.max(0, Math.ceil((o.cx - rad - this.minX) * invCell));
+        const cx1 = Math.min(this.cols - 1, Math.floor((o.cx + rad - this.minX) * invCell));
+        const cz0 = Math.max(0, Math.ceil((o.cz - rad - this.minZ) * invCell));
+        const cz1 = Math.min(this.rows - 1, Math.floor((o.cz + rad - this.minZ) * invCell));
+        for (let cz = cz0; cz <= cz1; cz++) {
+          const wz = this.minZ + cz * this.cellSize;
+          const rowOff = cz * this.cols;
+          for (let cx = cx0; cx <= cx1; cx++) {
+            const wx = this.minX + cx * this.cellSize;
+            const rx = wx - o.cx;
+            const rz = wz - o.cz;
+            const lx = rx * o.cos - rz * o.sin;
+            const lz = rx * o.sin + rz * o.cos;
+            if (Math.abs(lx) <= o.hx + margin && Math.abs(lz) <= o.hz + margin) {
+              this.costs[rowOff + cx] = 0;
+            }
+          }
+        }
+      }
+    }
+
+    if (collision.cylinders) {
+      for (let i = 0; i < collision.cylinders.length; i++) {
+        const c = collision.cylinders[i];
+        if (c.active === false) continue;
+        if (c.maxY <= 0.32 || c.minY >= 1.65) continue;
+        const r = c.r + 0.20;
+        const rSq = r * r;
+        const cx0 = Math.max(0, Math.ceil((c.x - r - this.minX) * invCell));
+        const cx1 = Math.min(this.cols - 1, Math.floor((c.x + r - this.minX) * invCell));
+        const cz0 = Math.max(0, Math.ceil((c.z - r - this.minZ) * invCell));
+        const cz1 = Math.min(this.rows - 1, Math.floor((c.z + r - this.minZ) * invCell));
+        for (let cz = cz0; cz <= cz1; cz++) {
+          const wz = this.minZ + cz * this.cellSize;
+          const dz = wz - c.z;
+          const rowOff = cz * this.cols;
+          for (let cx = cx0; cx <= cx1; cx++) {
+            const wx = this.minX + cx * this.cellSize;
+            const dx = wx - c.x;
+            if (dx * dx + dz * dz <= rSq) {
+              this.costs[rowOff + cx] = 0;
+            }
+          }
+        }
+      }
+    }
+
+    const portalGridCost = (p) => {
+      if (p.isPassable()) return 1;
+      const planks = p.barricade ? p.barricade.planks.length : 0;
+      if (p.kind === 'door' && p.door && p.door.isLocked) return 10 + planks;
+      if (planks > 0) return 7 + planks;
+      if (p.kind === 'window') return 5;
+      return 3;
+    };
+
     for (const ep of entryPoints) {
-      const passable = ep.isPassable();
-      const cost = passable ? 1 : 9;
-      for (let t = 0; t <= 4; t++) {
-        const u = t / 4;
-        const px = lerp(ep.outsidePos.x, ep.insidePos.x, u);
-        const pz = lerp(ep.outsidePos.z, ep.insidePos.z, u);
-        const { cx, cz } = this.worldToCell(px, pz);
-        this.costs[cz * this.cols + cx] = cost;
+      const cost = portalGridCost(ep);
+      if (ep.thresholdPos) {
+        this.carveSegment(ep.outsidePos.x, ep.outsidePos.z, ep.thresholdPos.x, ep.thresholdPos.z, cost, 5);
+        this.carveSegment(ep.thresholdPos.x, ep.thresholdPos.z, ep.insidePos.x, ep.insidePos.z, cost, 5);
+      } else {
+        this.carveSegment(ep.outsidePos.x, ep.outsidePos.z, ep.insidePos.x, ep.insidePos.z, cost, 8);
+      }
+    }
+
+    for (const ip of interiorPortals) {
+      const cost = portalGridCost(ip);
+      this.carveSegment(ip.roomPos.x, ip.roomPos.z, ip.thresholdPos.x, ip.thresholdPos.z, cost, 5);
+      if (ip.clearancePos) {
+        this.carveSegment(ip.thresholdPos.x, ip.thresholdPos.z, ip.clearancePos.x, ip.clearancePos.z, cost, 4);
+        this.carveSegment(ip.clearancePos.x, ip.clearancePos.z, ip.hallPos.x, ip.hallPos.z, cost, 4);
+      } else {
+        this.carveSegment(ip.thresholdPos.x, ip.thresholdPos.z, ip.hallPos.x, ip.hallPos.z, cost, 5);
       }
     }
   }
@@ -484,39 +571,92 @@ class CabinNavGrid {
   findPath(startX, startZ, goalX, goalZ) {
     const s = this.worldToCell(startX, startZ);
     const g = this.worldToCell(goalX, goalZ);
-    const total = this.cols * this.rows;
 
-    const ensureWalkable = (cell) => {
+    const ensureWalkable = (cell, origX, origZ) => {
       if (this.costs[cell.cz * this.cols + cell.cx] > 0) return cell;
-      for (let r = 1; r <= 3; r++) {
+      let bestCell = null;
+      let bestDistSq = Infinity;
+      for (let r = 1; r <= 4; r++) {
         for (let dz = -r; dz <= r; dz++) {
           for (let dx = -r; dx <= r; dx++) {
             const nx = clamp(cell.cx + dx, 0, this.cols - 1);
             const nz = clamp(cell.cz + dz, 0, this.rows - 1);
-            if (this.costs[nz * this.cols + nx] > 0) {
-              return { cx: nx, cz: nz };
+            if (this.costs[nz * this.cols + nx] === 0) continue;
+            const w = this.cellToWorld(nx, nz);
+            if (!this.sameWallPartition(origX, origZ, w.x, w.z)) continue;
+            const dSq = (w.x - origX) * (w.x - origX) + (w.z - origZ) * (w.z - origZ);
+            if (dSq < bestDistSq) {
+              bestDistSq = dSq;
+              bestCell = { cx: nx, cz: nz };
             }
+          }
+        }
+        if (bestCell) return bestCell;
+      }
+      for (let r = 1; r <= 4; r++) {
+        for (let dz = -r; dz <= r; dz++) {
+          for (let dx = -r; dx <= r; dx++) {
+            const nx = clamp(cell.cx + dx, 0, this.cols - 1);
+            const nz = clamp(cell.cz + dz, 0, this.rows - 1);
+            if (this.costs[nz * this.cols + nx] > 0) return { cx: nx, cz: nz };
           }
         }
       }
       return cell;
     };
 
-    const start = ensureWalkable(s);
-    const goal = ensureWalkable(g);
+    const start = ensureWalkable(s, startX, startZ);
+    const goal = ensureWalkable(g, goalX, goalZ);
     const startIdx = start.cz * this.cols + start.cx;
     const goalIdx = goal.cz * this.cols + goal.cx;
     if (startIdx === goalIdx) return [];
 
-    const gScore = new Float32Array(total);
+    const gScore = this._gScore;
+    const parent = this._parent;
+    const closed = this._closed;
+    const heapIdx = this._heapIdx;
+    const heapF = this._heapF;
     gScore.fill(1e9);
-    const parent = new Int32Array(total);
     parent.fill(-1);
-    const closed = new Uint8Array(total);
+    closed.fill(0);
 
-    const openIdx = [startIdx];
-    const openF = [Math.hypot(goal.cx - start.cx, goal.cz - start.cz)];
+    let heapSize = 0;
+    const heapPush = (nodeIdx, fVal) => {
+      let i = ++heapSize;
+      while (i > 1) {
+        const p = i >> 1;
+        if (heapF[p] <= fVal) break;
+        heapIdx[i] = heapIdx[p];
+        heapF[i] = heapF[p];
+        i = p;
+      }
+      heapIdx[i] = nodeIdx;
+      heapF[i] = fVal;
+    };
+    const heapPop = () => {
+      const top = heapIdx[1];
+      const lastIdx = heapIdx[heapSize];
+      const lastF = heapF[heapSize];
+      heapSize--;
+      if (heapSize > 0) {
+        let i = 1;
+        const half = heapSize >> 1;
+        while (i <= half) {
+          let c = i << 1;
+          if (c < heapSize && heapF[c + 1] < heapF[c]) c++;
+          if (lastF <= heapF[c]) break;
+          heapIdx[i] = heapIdx[c];
+          heapF[i] = heapF[c];
+          i = c;
+        }
+        heapIdx[i] = lastIdx;
+        heapF[i] = lastF;
+      }
+      return top;
+    };
+
     gScore[startIdx] = 0;
+    heapPush(startIdx, Math.hypot(goal.cx - start.cx, goal.cz - start.cz));
 
     const dirs = [
       [1, 0, 1.0],
@@ -533,15 +673,9 @@ class CabinNavGrid {
     let bestIdx = startIdx;
     let bestDist = 1e9;
 
-    while (openIdx.length > 0 && iterations < 650) {
+    while (heapSize > 0 && iterations < 2800) {
       iterations++;
-      let minPos = 0;
-      for (let i = 1; i < openF.length; i++) {
-        if (openF[i] < openF[minPos]) minPos = i;
-      }
-      const curr = openIdx[minPos];
-      openIdx.splice(minPos, 1);
-      openF.splice(minPos, 1);
+      const curr = heapPop();
 
       if (closed[curr]) continue;
       closed[curr] = 1;
@@ -559,7 +693,10 @@ class CabinNavGrid {
         bestIdx = curr;
       }
 
-      for (const [dx, dz, stepLen] of dirs) {
+      for (let d = 0; d < 8; d++) {
+        const dx = dirs[d][0];
+        const dz = dirs[d][1];
+        const stepLen = dirs[d][2];
         const nx = cx + dx;
         const nz = cz + dz;
         if (nx < 0 || nx >= this.cols || nz < 0 || nz >= this.rows) continue;
@@ -579,21 +716,42 @@ class CabinNavGrid {
           gScore[nIdx] = tentativeG;
           parent[nIdx] = curr;
           const h = Math.hypot(goal.cx - nx, goal.cz - nz);
-          openIdx.push(nIdx);
-          openF.push(tentativeG + h);
+          heapPush(nIdx, tentativeG + h);
         }
       }
     }
 
     const waypoints = [];
     let trace = bestIdx;
-    while (trace !== -1 && trace !== startIdx && waypoints.length < 48) {
+    while (trace !== -1 && trace !== startIdx && waypoints.length < 96) {
       const wx = trace % this.cols;
       const wz = (trace / this.cols) | 0;
       waypoints.push(this.cellToWorld(wx, wz));
       trace = parent[trace];
     }
     waypoints.reverse();
+
+    // Poda waypoints que ficaram ATRÁS da posição exata da entidade (evita volta 180° em portas!)
+    while (waypoints.length >= 2) {
+      const w0 = waypoints[0];
+      const w1 = waypoints[1];
+      const segX = w1.x - w0.x;
+      const segZ = w1.z - w0.z;
+      const segLenSq = segX * segX + segZ * segZ;
+      if (segLenSq < 0.0001) {
+        waypoints.shift();
+        continue;
+      }
+      const relX = startX - w0.x;
+      const relZ = startZ - w0.z;
+      const proj = (relX * segX + relZ * segZ) / segLenSq;
+      const perp = Math.abs(relX * segZ - relZ * segX) / Math.sqrt(segLenSq);
+      if (proj >= -0.02 && perp < 0.48) {
+        waypoints.shift();
+      } else {
+        break;
+      }
+    }
     return waypoints;
   }
 }
@@ -620,6 +778,10 @@ export class ZombieManager {
 
     this.navGrid = new CabinNavGrid();
     this.entryPoints = this.cabin.getCabinEntryPoints();
+    this.interiorPortals = this.cabin.getInteriorDoorPortals
+      ? this.cabin.getInteriorDoorPortals()
+      : [];
+    this.lastNavSignature = '';
     this.navRebuildTimer = 0;
 
     // Controle balanceado de ondas noturnas progressivas e horda da floresta (>12m a noite)
@@ -646,10 +808,16 @@ export class ZombieManager {
     this.onBarricadeAttacked = null;
 
     this.sharedMaterials = this.buildSharedClassMaterials();
-    this.navGrid.rebuild(this.collision, this.entryPoints);
+    this.navGrid.rebuild(this.collision, this.entryPoints, this.interiorPortals);
+    this.lastNavSignature = this.cabin.getNavStateSignature
+      ? this.cabin.getNavStateSignature()
+      : '';
   }
 
   buildSharedClassMaterials() {
+    if (ZombieManager._cachedClassMaterials) {
+      return ZombieManager._cachedClassMaterials;
+    }
     const mats = {};
     const classKeys = Object.keys(ZOMBIE_CLASSES);
     for (let k = 0; k < classKeys.length; k++) {
@@ -718,6 +886,7 @@ export class ZombieManager {
         })
       };
     }
+    ZombieManager._cachedClassMaterials = mats;
     return mats;
   }
 
@@ -1350,6 +1519,12 @@ export class ZombieManager {
       wanderTimer: 2 + Math.random() * 4,
       investigatePos: null,
       targetEntry: null,
+      insideCabinState: null,
+      activePortalTransit: null,
+      portalCooldown: 0,
+      inDoorwayTransit: false,
+      lastTargetPt: null,
+      stuckTimer: 0,
       legDamage: { leftLeg: 0, rightLeg: 0 },
       armDamage: { leftArm: 0, rightArm: 0 },
       severedLive: { leftLeg: false, rightLeg: false, leftArm: false, rightArm: false },
@@ -1967,25 +2142,251 @@ export class ZombieManager {
     }
   }
 
-  chooseTargetPoint(z, player) {
-    const zInside = Math.abs(z.position.x) < 5.85 && Math.abs(z.position.z) < 4.85;
-    const pInside = Math.abs(player.position.x) < 5.85 && Math.abs(player.position.z) < 4.85;
+  getZombieRoomZone(z) {
+    if (this.cabin && typeof this.cabin.getCabinRoomZone === 'function') {
+      const zone = this.cabin.getCabinRoomZone(z.position, z.insideCabinState ?? null);
+      z.insideCabinState = zone !== 'OUTSIDE';
+      return zone;
+    }
+    const inside = Math.abs(z.position.x) < 5.88 && Math.abs(z.position.z) < 4.88;
+    z.insideCabinState = inside;
+    return inside ? 'MAIN_FLOOR' : 'OUTSIDE';
+  }
 
+  getPlayerRoomZone(player) {
+    if (this.cabin && typeof this.cabin.getCabinRoomZone === 'function') {
+      return this.cabin.getCabinRoomZone(player.position, null);
+    }
+    const inside = Math.abs(player.position.x) < 5.92 && Math.abs(player.position.z) < 4.92;
+    return inside ? 'MAIN_FLOOR' : 'OUTSIDE';
+  }
+
+  canDirectStrikePlayer(z, target) {
+    const zZone = this.getZombieRoomZone(z);
+    const pZone = this.getPlayerRoomZone(target);
+    if (zZone === pZone) return true;
+
+    const checkList = [this.entryPoints, this.interiorPortals];
+    for (let g = 0; g < checkList.length; g++) {
+      const list = checkList[g] || [];
+      for (let i = 0; i < list.length; i++) {
+        const ep = list[i];
+        if (!ep || !ep.isPassable()) continue;
+        const th = ep.thresholdPos || ep.insidePos;
+        if (
+          Math.hypot(z.position.x - th.x, z.position.z - th.z) < 1.32 &&
+          Math.hypot(target.position.x - th.x, target.position.z - th.z) < 1.32
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  hasDirectOpenDoorSight(zPos, pPos, doorPortal) {
+    if (!doorPortal || doorPortal.kind !== 'door' || !doorPortal.isPassable()) return false;
+    const door = doorPortal.door;
+    if (!door) return false;
+    const minClearX = door.hingeX + 0.24;
+    const maxClearX = door.hingeX + door.width - 0.24;
+    return (
+      zPos.x >= minClearX &&
+      zPos.x <= maxClearX &&
+      pPos.x >= minClearX - 0.25 &&
+      pPos.x <= maxClearX + 0.25 &&
+      Math.abs(zPos.z - door.hingeZ) < 1.85 &&
+      Math.abs(pPos.z - door.hingeZ) < 1.85 &&
+      Math.hypot(pPos.x - zPos.x, pPos.z - zPos.z) < 2.35
+    );
+  }
+
+  getEntryBreachPenalty(ep, z) {
+    if (!ep || ep.isPassable()) return 0;
+    const planks = ep.barricade ? ep.barricade.planks.length : 0;
+    let pen = 1.9;
+    if (ep.kind === 'door' && ep.door) {
+      if (ep.door.isLocked) {
+        const hpRatio = clamp(
+          (ep.door.lockHp ?? CONFIG.LOCKED_DOOR_MAX_HP) / (ep.door.maxLockHp || CONFIG.LOCKED_DOOR_MAX_HP),
+          0.15,
+          1
+        );
+        pen = 2.5 + hpRatio * 1.15 + planks * 0.50;
+      } else if (planks > 0) {
+        pen = 2.1 + planks * 0.50;
+      } else {
+        pen = 0.75; // porta fechada destrancada abre em 1 golpe!
+      }
+    } else {
+      pen = planks > 0 ? 2.1 + planks * 0.50 : 1.75; // janela (80 HP) < barricada (100..500 HP) < porta trancada (650 HP)
+    }
+    if (z && z.classKey === 'BRUTE') pen *= 0.55;
+    return pen;
+  }
+
+  startPortalTransit(z, portal, waypoints) {
+    z.activePortalTransit = {
+      portal,
+      waypoints: waypoints.map((pt) => pt.clone()),
+      idx: 0,
+      timer: 3.6
+    };
+    z.targetEntry = portal;
+    z.directStairMove = true;
+    z.inDoorwayTransit = true;
+    z.path.length = 0;
+    z.pathTimer = 0;
+    return z.activePortalTransit.waypoints[0];
+  }
+
+  traverseInteriorDoor(z, portal, toHall) {
+    const startSide = toHall ? portal.roomPos : portal.hallPos;
+    const approachSide = toHall ? portal.roomPos : portal.clearancePos || portal.hallPos;
+    const distStart = Math.hypot(startSide.x - z.position.x, startSide.z - z.position.z);
+    const distThresh = Math.hypot(
+      portal.thresholdPos.x - z.position.x,
+      portal.thresholdPos.z - z.position.z
+    );
+
+    if (distStart < 1.05 || distThresh < 1.15) {
+      if (!portal.isPassable()) {
+        z.targetEntry = portal;
+        z.state = 'ATTACK_ENTRY';
+        return approachSide;
+      }
+      const wps = toHall
+        ? [
+            portal.thresholdPos,
+            ...(portal.clearancePos ? [portal.clearancePos] : []),
+            portal.hallPos
+          ]
+        : [
+            ...(portal.clearancePos ? [portal.clearancePos] : []),
+            portal.thresholdPos,
+            portal.roomPos
+          ];
+      return this.startPortalTransit(z, portal, wps);
+    }
+
+    z.targetEntry = portal;
+    return startSide;
+  }
+
+  chooseTargetPoint(z, player) {
+    z.directStairMove = false;
+    z.onAtticRamp = false;
+    z.inDoorwayTransit = false;
+
+    // 0. Se o zumbi está no meio de uma travessia comprometida de porta, vai até o fim sem voltar!
+    if (z.activePortalTransit) {
+      const tr = z.activePortalTransit;
+      if (!tr.portal || !tr.portal.isPassable()) {
+        const failedPortal = tr.portal;
+        z.activePortalTransit = null;
+        if (failedPortal) {
+          z.targetEntry = failedPortal;
+          z.state = 'ATTACK_ENTRY';
+          return z.position;
+        }
+      } else if (this.hasDirectOpenDoorSight(z.position, player.position, tr.portal)) {
+        z.activePortalTransit = null;
+        z.directStairMove = true;
+        z.inDoorwayTransit = true;
+        return player.position;
+      } else {
+        while (
+          tr.idx < tr.waypoints.length &&
+          Math.hypot(
+            tr.waypoints[tr.idx].x - z.position.x,
+            tr.waypoints[tr.idx].z - z.position.z
+          ) < 0.34
+        ) {
+          tr.idx++;
+        }
+        if (tr.idx < tr.waypoints.length && tr.timer > 0) {
+          z.directStairMove = true;
+          z.inDoorwayTransit = true;
+          return tr.waypoints[tr.idx];
+        }
+        // Travessia concluida com sucesso: atualiza estado interno/externo e aplica histerese!
+        z.activePortalTransit = null;
+        if (this.cabin && typeof this.cabin.getCabinRoomZone === 'function') {
+          z.insideCabinState = this.cabin.getCabinRoomZone(z.position, null) !== 'OUTSIDE';
+        }
+        z.portalCooldown = 1.35;
+        z.path.length = 0;
+        z.pathTimer = 0;
+      }
+    }
+
+    const zZone = this.getZombieRoomZone(z);
+    const pZone = this.getPlayerRoomZone(player);
+    const zInside = zZone !== 'OUTSIDE';
+    const pInside = pZone !== 'OUTSIDE';
+
+    const nav = this.cabin?.atticStairNav || {
+      minX: 1.18,
+      maxX: 2.56,
+      centerX: 1.87,
+      topZ: -0.45,
+      bottomZ: 2.95,
+      bottomEntryZ: 3.62,
+      topExitZ: -1.05,
+      clearWestX: 0.52
+    };
+
+    const zInAttic = zInside && z.position.y >= 2.65;
+    const zOnAtticRamp =
+      zInside &&
+      !zInAttic &&
+      z.position.y > 0.06 &&
+      z.position.x >= nav.minX - 0.18 &&
+      z.position.x <= nav.maxX + 0.18 &&
+      z.position.z >= nav.topZ - 0.35 &&
+      z.position.z <= nav.bottomZ + 0.35;
+
+    // 1. Zumbi FORA da cabana e Jogador DENTRO da cabana
     if (!zInside && pInside && this.entryPoints.length > 0) {
+      for (let i = 0; i < this.entryPoints.length; i++) {
+        const ep = this.entryPoints[i];
+        if (this.hasDirectOpenDoorSight(z.position, player.position, ep)) {
+          z.directStairMove = true;
+          z.inDoorwayTransit = true;
+          return player.position;
+        }
+      }
+
+      if ((z.portalCooldown || 0) > 0 && z.targetEntry) {
+        return z.targetEntry.outsidePos;
+      }
+
+      const bedPortal = this.interiorPortals.find((p) => p.id === 'bedroom_door');
+      const bedLocked = Boolean(bedPortal && bedPortal.door && bedPortal.door.isLocked && !bedPortal.door.isOpen);
+
       let bestEp = null;
       let bestScore = Infinity;
       for (const ep of this.entryPoints) {
         const d = Math.hypot(ep.outsidePos.x - z.position.x, ep.outsidePos.z - z.position.z);
-        const penalty = ep.isPassable() ? 0 : 3.2;
+        let penalty = this.getEntryBreachPenalty(ep, z);
+        if (z.targetEntry === ep) penalty -= 1.35; // histerese para não alternar entre 2 entradas!
+        if (ep.insideZone === 'BEDROOM') {
+          if (pZone === 'BEDROOM') penalty -= 1.4;
+          else if (bedLocked) penalty += 1.6;
+        }
         if (d + penalty < bestScore) {
           bestScore = d + penalty;
           bestEp = ep;
         }
       }
+
       if (bestEp) {
         z.targetEntry = bestEp;
         const distOut = Math.hypot(bestEp.outsidePos.x - z.position.x, bestEp.outsidePos.z - z.position.z);
-        if (distOut < 1.35) {
+        const distThresh = bestEp.thresholdPos
+          ? Math.hypot(bestEp.thresholdPos.x - z.position.x, bestEp.thresholdPos.z - z.position.z)
+          : distOut;
+        if (distOut < 1.25 || distThresh < 1.10) {
           if (bestEp.isPassable()) {
             if (bestEp.kind === 'window' && z.state !== 'CLIMB_WINDOW') {
               z.state = 'CLIMB_WINDOW';
@@ -1993,6 +2394,13 @@ export class ZombieManager {
               z.climbDuration = z.forcedCrawler ? 1.15 : 0.88;
               z.climbStart = z.position.clone();
               z.climbEnd = bestEp.insidePos.clone();
+              return bestEp.insidePos;
+            }
+            if (bestEp.kind === 'door') {
+              return this.startPortalTransit(z, bestEp, [
+                bestEp.thresholdPos || bestEp.insidePos,
+                bestEp.insidePos
+              ]);
             }
             return bestEp.insidePos;
           }
@@ -2003,51 +2411,149 @@ export class ZombieManager {
       }
     }
 
-    z.targetEntry = null;
-    z.directStairMove = false;
-    z.onAtticRamp = false;
+    // 2. Zumbi dentro da cabana em nivel vertical diferente do que precisa (Sotao ou Porao)
+    const targetInAttic = pInside && player.position.y >= 2.15;
+    const targetInBasement = pInside && player.position.y <= -1.25;
 
-    if (zInside && pInside) {
-      const nav = this.cabin?.atticStairNav || {
-        minX: 1.18,
-        maxX: 2.56,
-        centerX: 1.87,
-        topZ: -0.45,
-        bottomZ: 2.95,
-        bottomEntryZ: 3.62,
-        topExitZ: -1.05,
-        clearWestX: 0.52
-      };
-
-      const targetInAttic = player.position.y >= 2.15;
-      const targetInBasement = player.position.y <= -1.25;
-      const zInAttic = z.position.y >= 2.72;
-      const zOnAtticRamp =
-        !zInAttic &&
-        z.position.y > 0.06 &&
-        z.position.x >= nav.minX - 0.18 &&
-        z.position.x <= nav.maxX + 0.18 &&
-        z.position.z >= nav.topZ - 0.35 &&
-        z.position.z <= nav.bottomZ + 0.35;
-
-      // 1. Zumbi no Porão precisando subir ao Térreo (ou Sótão)
-      if (z.position.y < -0.35 && !targetInBasement) {
-        z.directStairMove = true;
-        const inBaseChannel =
-          z.position.x >= 4.26 &&
-          z.position.x <= 5.54 &&
-          z.position.z >= 0.25 &&
-          z.position.z <= 4.55;
-        if (!inBaseChannel) {
-          if (z.position.x < 4.05 && z.position.z > 1.45) {
-            return new THREE.Vector3(3.65, -2.6, 0.32);
-          }
-          return new THREE.Vector3(4.90, -2.6, 0.38);
+    // 2a. Zumbi no Porão precisando subir ao Térreo
+    if (zInside && z.position.y < -0.35 && !targetInBasement) {
+      z.targetEntry = null;
+      z.directStairMove = true;
+      const inBaseChannel =
+        z.position.x >= 4.26 &&
+        z.position.x <= 5.54 &&
+        z.position.z >= 0.25 &&
+        z.position.z <= 4.55;
+      if (!inBaseChannel) {
+        if (z.position.x < 4.05 && z.position.z > 1.45) {
+          return new THREE.Vector3(3.65, -2.6, 0.32);
         }
-        return new THREE.Vector3(4.90, 0.0, 4.50);
+        return new THREE.Vector3(4.90, -2.6, 0.38);
+      }
+      return new THREE.Vector3(4.90, 0.0, 4.50);
+    }
+
+    // 2b. Zumbi no Sótão ou na rampa do Sótão precisando descer ao Térreo (jogador desceu ou saiu!)
+    if ((zInAttic || zOnAtticRamp) && !targetInAttic) {
+      z.targetEntry = null;
+      z.directStairMove = true;
+      const inTopOrRampChannel =
+        z.position.x >= nav.minX + 0.10 &&
+        z.position.x <= nav.maxX - 0.10 &&
+        z.position.z >= nav.topExitZ - 0.45 &&
+        z.position.z <= nav.bottomZ + 0.35;
+      if (zInAttic && !inTopOrRampChannel) {
+        if (z.position.x < 1.04 && z.position.z > nav.topZ - 0.08) {
+          return new THREE.Vector3(nav.clearWestX, 3.0, nav.topExitZ);
+        }
+        return new THREE.Vector3(nav.centerX, 3.0, nav.topExitZ);
+      }
+      z.onAtticRamp = true;
+      return new THREE.Vector3(nav.centerX, 0.0, nav.bottomEntryZ);
+    }
+
+    // 3. Zumbi preso dentro do QUARTO ou BANHEIRO quando o jogador está em outro lugar (Sala, Sótão, Porão ou Fora!)
+    if (zZone === 'BEDROOM' && pZone !== 'BEDROOM') {
+      const bedPortal = this.interiorPortals.find((p) => p.id === 'bedroom_door');
+      if (bedPortal) {
+        if (this.hasDirectOpenDoorSight(z.position, player.position, bedPortal)) {
+          z.directStairMove = true;
+          z.inDoorwayTransit = true;
+          return player.position;
+        }
+        return this.traverseInteriorDoor(z, bedPortal, true);
+      }
+    }
+
+    if (zZone === 'BATHROOM' && pZone !== 'BATHROOM') {
+      const bathPortal = this.interiorPortals.find((p) => p.id === 'bathroom_door');
+      if (bathPortal) {
+        if (this.hasDirectOpenDoorSight(z.position, player.position, bathPortal)) {
+          z.directStairMove = true;
+          z.inDoorwayTransit = true;
+          return player.position;
+        }
+        return this.traverseInteriorDoor(z, bathPortal, true);
+      }
+    }
+
+    // 4. Zumbi DENTRO da cabana (no Térreo Principal) e Jogador FORA da cabana!
+    if (zInside && !pInside && this.entryPoints.length > 0) {
+      const extDoors = this.entryPoints.filter((ep) => ep.kind === 'door');
+      for (let i = 0; i < extDoors.length; i++) {
+        if (this.hasDirectOpenDoorSight(z.position, player.position, extDoors[i])) {
+          z.directStairMove = true;
+          z.inDoorwayTransit = true;
+          return player.position;
+        }
       }
 
-      // 2. Jogador no Sótão: guiar zumbi até o amplo hall na base da escada -> subir até o topo -> contornar guarda-corpo!
+      let bestExit = null;
+      let bestScore = Infinity;
+      for (const ep of extDoors) {
+        const dZombie = Math.hypot(ep.insidePos.x - z.position.x, ep.insidePos.z - z.position.z);
+        const dPlayer = Math.hypot(ep.outsidePos.x - player.position.x, ep.outsidePos.z - player.position.z);
+        let penalty = this.getEntryBreachPenalty(ep, z);
+        if (z.targetEntry === ep) penalty -= 1.35;
+        const score = dZombie + dPlayer * 0.45 + penalty;
+        if (score < bestScore) {
+          bestScore = score;
+          bestExit = ep;
+        }
+      }
+
+      if (bestExit) {
+        z.targetEntry = bestExit;
+        if ((z.portalCooldown || 0) > 0) {
+          return bestExit.insidePos;
+        }
+        const distIn = Math.hypot(bestExit.insidePos.x - z.position.x, bestExit.insidePos.z - z.position.z);
+        const distThresh = bestExit.thresholdPos
+          ? Math.hypot(bestExit.thresholdPos.x - z.position.x, bestExit.thresholdPos.z - z.position.z)
+          : distIn;
+        if (distIn < 1.15 || distThresh < 1.05) {
+          if (bestExit.isPassable()) {
+            return this.startPortalTransit(z, bestExit, [
+              bestExit.thresholdPos || bestExit.outsidePos,
+              bestExit.outsidePos
+            ]);
+          }
+          z.state = 'ATTACK_ENTRY';
+          return bestExit.insidePos;
+        }
+        return bestExit.insidePos;
+      }
+    }
+
+    // 5. Zumbi no Térreo Principal e Jogador dentro do QUARTO ou BANHEIRO: entrar pela porta interna!
+    if (zZone === 'MAIN_FLOOR' && pZone === 'BEDROOM') {
+      const bedPortal = this.interiorPortals.find((p) => p.id === 'bedroom_door');
+      if (bedPortal) {
+        if (this.hasDirectOpenDoorSight(z.position, player.position, bedPortal)) {
+          z.directStairMove = true;
+          z.inDoorwayTransit = true;
+          return player.position;
+        }
+        return this.traverseInteriorDoor(z, bedPortal, false);
+      }
+    }
+
+    if (zZone === 'MAIN_FLOOR' && pZone === 'BATHROOM') {
+      const bathPortal = this.interiorPortals.find((p) => p.id === 'bathroom_door');
+      if (bathPortal) {
+        if (this.hasDirectOpenDoorSight(z.position, player.position, bathPortal)) {
+          z.directStairMove = true;
+          z.inDoorwayTransit = true;
+          return player.position;
+        }
+        return this.traverseInteriorDoor(z, bathPortal, false);
+      }
+    }
+
+    z.targetEntry = null;
+
+    // 6. Navegacao vertical interna (Subir ao Sótão ou Descer ao Porão a partir do Térreo Principal)
+    if (zInside && pInside) {
       if (targetInAttic) {
         if (!zInAttic) {
           const alignedAtMouth =
@@ -2097,25 +2603,6 @@ export class ZombieManager {
         return player.position;
       }
 
-      // 3. Zumbi no Sótão ou na escada do Sótão e jogador desceu para o Térreo/Porão
-      if (zInAttic || zOnAtticRamp) {
-        z.directStairMove = true;
-        const inTopOrRampChannel =
-          z.position.x >= nav.minX + 0.10 &&
-          z.position.x <= nav.maxX - 0.10 &&
-          z.position.z >= nav.topExitZ - 0.45 &&
-          z.position.z <= nav.bottomZ + 0.35;
-        if (zInAttic && !inTopOrRampChannel) {
-          if (z.position.x < 1.04 && z.position.z > nav.topZ - 0.08) {
-            return new THREE.Vector3(nav.clearWestX, 3.0, nav.topExitZ);
-          }
-          return new THREE.Vector3(nav.centerX, 3.0, nav.topExitZ);
-        }
-        z.onAtticRamp = true;
-        return new THREE.Vector3(nav.centerX, 0.0, nav.bottomEntryZ);
-      }
-
-      // 4. Jogador no Porão e zumbi no Térreo: descer pela escada leste (X = 4.90, Z = 4.48 -> 0.35)
       if (targetInBasement && z.position.y > -0.35) {
         const inBaseTop =
           Math.abs(z.position.x - 4.90) <= 0.48 &&
@@ -2359,7 +2846,7 @@ export class ZombieManager {
     }
     z.position.x += kx * dt;
     z.position.z += kz * dt;
-    const colHeight = z.forcedCrawler ? 0.58 : z.cfg.height;
+    const colHeight = z.forcedCrawler ? 0.58 : Math.min(z.cfg.height, 2.08);
     this.collision.resolveHorizontal(z.position, z.cfg.radius, z.position.y, colHeight);
     const supportY = this.collision.getSupportHeight(z.position.x, z.position.z, z.position.y);
     if (z.position.y <= supportY + 0.08) {
@@ -2370,11 +2857,30 @@ export class ZombieManager {
     z.knockVelZ = kz * damp;
   }
 
+  isNearPassableDoorway(pos) {
+    const groups = [this.entryPoints, this.interiorPortals];
+    for (let g = 0; g < groups.length; g++) {
+      const list = groups[g] || [];
+      for (let i = 0; i < list.length; i++) {
+        const ep = list[i];
+        if (!ep || ep.kind !== 'door' || !ep.isPassable()) continue;
+        const th = ep.thresholdPos || ep.insidePos;
+        if (Math.hypot(pos.x - th.x, pos.z - th.z) < 1.35) return true;
+      }
+    }
+    return false;
+  }
+
   update(dt, player, otherPlayers = []) {
+    const curNavSig = this.cabin?.getNavStateSignature ? this.cabin.getNavStateSignature() : '';
     this.navRebuildTimer -= dt;
-    if (this.navRebuildTimer <= 0) {
-      this.navRebuildTimer = 0.65;
-      this.navGrid.rebuild(this.collision, this.entryPoints);
+    if (
+      (curNavSig && curNavSig !== this.lastNavSignature) ||
+      (!curNavSig && this.navRebuildTimer <= 0)
+    ) {
+      this.navRebuildTimer = 2.0;
+      this.lastNavSignature = curNavSig;
+      this.navGrid.rebuild(this.collision, this.entryPoints, this.interiorPortals);
     }
 
     this.updateWaveAndHordeDirector(dt, player);
@@ -2397,6 +2903,8 @@ export class ZombieManager {
       if (z.attackTimer > 0) z.attackTimer = Math.max(0, z.attackTimer - dt);
       if (z.spitTimer > 0) z.spitTimer = Math.max(0, z.spitTimer - dt);
       if (z.screamCooldown > 0) z.screamCooldown = Math.max(0, z.screamCooldown - dt);
+      if (z.portalCooldown > 0) z.portalCooldown = Math.max(0, z.portalCooldown - dt);
+      if (z.activePortalTransit) z.activePortalTransit.timer -= dt;
 
       const distToPlayer = Math.hypot(
         target.position.x - z.position.x,
@@ -2437,6 +2945,12 @@ export class ZombieManager {
         if (p >= 1) {
           z.position.copy(z.climbEnd);
           z.velocityY = 0;
+          z.insideCabinState = true;
+          z.portalCooldown = 1.45;
+          z.activePortalTransit = null;
+          z.targetEntry = null;
+          z.path.length = 0;
+          z.pathTimer = 0;
           z.state = 'CHASE';
         }
         continue;
@@ -2485,9 +2999,7 @@ export class ZombieManager {
         dyPlayer < 2.4 &&
         !target.isDead
       ) {
-        const zInside = Math.abs(z.position.x) < 5.85 && Math.abs(z.position.z) < 4.85;
-        const pInside = Math.abs(target.position.x) < 5.85 && Math.abs(target.position.z) < 4.85;
-        if (zInside === pInside) {
+        if (this.getZombieRoomZone(z) === this.getPlayerRoomZone(target)) {
           z.spitTimer = z.cfg.spitCooldown;
           const mouthPos = z.position.clone().add(new THREE.Vector3(0, 1.45, 0));
           const aimPos = target.position.clone().add(new THREE.Vector3(0, target.currentHeight * 0.65, 0));
@@ -2520,31 +3032,58 @@ export class ZombieManager {
         }
       } else if (z.state === 'ATTACK_ENTRY' && z.targetEntry) {
         moveSpeed = 0;
-        if (z.targetEntry.isPassable()) {
+        const zZoneNow = this.getZombieRoomZone(z);
+        const pZoneNow = this.getPlayerRoomZone(target);
+        const sameInteriorSide = Boolean(z.targetEntry.roomZone && zZoneNow === pZoneNow);
+        const sameExteriorSide = Boolean(
+          !z.targetEntry.roomZone && (zZoneNow !== 'OUTSIDE') === (pZoneNow !== 'OUTSIDE')
+        );
+
+        if (z.targetEntry.isPassable() || sameInteriorSide || sameExteriorSide) {
           z.state = 'CHASE';
-        } else if (z.attackTimer <= 0) {
-          z.attackTimer = z.cfg.attackCooldown;
-          const res = this.cabin.zombieStrikeEntry(
-            z.targetEntry,
-            z.cfg.damage * z.cfg.barricadeMult
-          );
-          if (this.onBarricadeAttacked) this.onBarricadeAttacked(res);
-          if (res.thornsDamage > 0) {
-            z.staggerTimer = Math.max(z.staggerTimer, 0.42);
-            if (this.onZombieSound) this.onZombieSound('wire', z.position.clone());
-            this.damageZombie(z.id, res.thornsDamage, {
-              hitZone: 'body',
-              hitPoint: z.position.clone().add(new THREE.Vector3(0, 1.05, 0))
-            });
-            if (z.hp <= 0) continue;
+          if (sameInteriorSide || sameExteriorSide) z.targetEntry = null;
+          z.path.length = 0;
+          z.pathTimer = 0;
+        } else {
+          const th = z.targetEntry.thresholdPos || z.targetEntry.insidePos;
+          if (th) {
+            z.yaw = Math.atan2(th.x - z.position.x, th.z - z.position.z);
+            z.rig.root.rotation.y = z.yaw;
           }
-          if (res.breached) {
-            this.navGrid.rebuild(this.collision, this.entryPoints);
-            z.state = 'CHASE';
+          if (z.attackTimer <= 0) {
+            z.attackTimer = z.cfg.attackCooldown;
+            const res = this.cabin.zombieStrikeEntry(
+              z.targetEntry,
+              z.cfg.damage * z.cfg.barricadeMult
+            );
+            if (this.onBarricadeAttacked) this.onBarricadeAttacked(res);
+            if (res.thornsDamage > 0) {
+              z.staggerTimer = Math.max(z.staggerTimer, 0.42);
+              if (this.onZombieSound) this.onZombieSound('wire', z.position.clone());
+              this.damageZombie(z.id, res.thornsDamage, {
+                hitZone: 'body',
+                hitPoint: z.position.clone().add(new THREE.Vector3(0, 1.05, 0))
+              });
+              if (z.hp <= 0) continue;
+            }
+            if (res.breached) {
+              this.navGrid.rebuild(this.collision, this.entryPoints, this.interiorPortals);
+              this.lastNavSignature = this.cabin?.getNavStateSignature
+                ? this.cabin.getNavStateSignature()
+                : '';
+              z.path.length = 0;
+              z.pathTimer = 0;
+              z.state = 'CHASE';
+            }
           }
         }
       } else {
-        if (distToPlayer <= z.cfg.attackRange && dyPlayer < 1.45 && !target.isDead) {
+        if (
+          distToPlayer <= z.cfg.attackRange &&
+          dyPlayer < 1.45 &&
+          !target.isDead &&
+          this.canDirectStrikePlayer(z, target)
+        ) {
           moveSpeed = 0;
           const faceX = target.position.x - z.position.x;
           const faceZ = target.position.z - z.position.z;
@@ -2584,16 +3123,37 @@ export class ZombieManager {
               Math.abs(targetPt.z) < 22;
 
             if (nearCabin) {
+              const goalMoved =
+                !z.lastTargetPt ||
+                Math.hypot(targetPt.x - z.lastTargetPt.x, targetPt.z - z.lastTargetPt.z) > 0.55;
+              if (goalMoved) {
+                if (!z.lastTargetPt) z.lastTargetPt = targetPt.clone();
+                else z.lastTargetPt.copy(targetPt);
+                z.pathTimer = 0;
+              }
               z.pathTimer -= dt;
-              if (z.pathTimer <= 0) {
-                z.pathTimer = 0.48 + Math.random() * 0.25;
+              if (z.pathTimer <= 0 || z.path.length === 0) {
+                z.pathTimer = 0.42 + Math.random() * 0.18;
                 z.path = this.navGrid.findPath(z.position.x, z.position.z, targetPt.x, targetPt.z);
               }
-              while (
-                z.path.length > 0 &&
-                Math.hypot(z.path[0].x - z.position.x, z.path[0].z - z.position.z) < 0.58
-              ) {
-                z.path.shift();
+              while (z.path.length > 0) {
+                const wp = z.path[0];
+                const dWp = Math.hypot(wp.x - z.position.x, wp.z - z.position.z);
+                if (dWp < 0.38) {
+                  z.path.shift();
+                  continue;
+                }
+                if (z.path.length >= 2) {
+                  const nx = z.path[1].x - wp.x;
+                  const nz = z.path[1].z - wp.z;
+                  const segSq = nx * nx + nz * nz;
+                  const proj = (z.position.x - wp.x) * nx + (z.position.z - wp.z) * nz;
+                  if (segSq > 0.01 && proj > segSq * 0.45 && dWp < 0.65) {
+                    z.path.shift();
+                    continue;
+                  }
+                }
+                break;
               }
               moveGoal = z.path.length > 0 ? z.path[0] : targetPt;
             } else {
@@ -2621,21 +3181,42 @@ export class ZombieManager {
         if (vLen > 0.05) {
           vx /= vLen;
           vz /= vLen;
+          const goalVx = vx;
+          const goalVz = vz;
 
+          const nearDoorway = Boolean(
+            z.inDoorwayTransit || z.activePortalTransit || this.isNearPassableDoorway(z.position)
+          );
+          const sepScale = nearDoorway ? 0.22 : z.onAtticRamp ? 0.45 : 0.95;
+
+          let sepX = 0;
+          let sepZ = 0;
           for (let j = 0; j < this.zombies.length; j++) {
             if (i === j) continue;
             const o = this.zombies[j];
+            if (o.hp <= 0) continue;
             if (Math.abs(z.position.y - o.position.y) > 1.35) continue;
             const sx = z.position.x - o.position.x;
             const sz = z.position.z - o.position.z;
             const sd = Math.hypot(sx, sz);
-            const minSep = z.cfg.radius + o.cfg.radius + (z.onAtticRamp ? 0.04 : 0.12);
+            const minSep =
+              z.cfg.radius + o.cfg.radius + (nearDoorway ? -0.08 : z.onAtticRamp ? 0.04 : 0.10);
             if (sd > 0.001 && sd < minSep) {
-              const push = ((minSep - sd) / minSep) * (z.onAtticRamp ? 0.45 : 1.1);
-              vx += (sx / sd) * push * (z.onAtticRamp ? 0.35 : 1.0);
-              vz += (sz / sd) * push;
+              const push = ((minSep - sd) / minSep) * sepScale;
+              sepX += (sx / sd) * push * (z.onAtticRamp ? 0.35 : 1.0);
+              sepZ += (sz / sd) * push;
             }
           }
+
+          // Impede que o empurrao de vizinhos inverta o vetor de avanco (evita ping-pong em portas/janelas!)
+          const sepForward = sepX * goalVx + sepZ * goalVz;
+          if (sepForward < -0.35) {
+            const excess = sepForward + 0.35;
+            sepX -= goalVx * excess;
+            sepZ -= goalVz * excess;
+          }
+          vx += sepX;
+          vz += sepZ;
 
           if (z.onAtticRamp) {
             const navCenterX = this.cabin?.atticStairNav?.centerX ?? 1.87;
@@ -2650,10 +3231,31 @@ export class ZombieManager {
           const prevZ = z.position.z;
           z.position.x += vx * moveSpeed * dt;
           z.position.z += vz * moveSpeed * dt;
-          const colHeight = z.forcedCrawler ? 0.58 : z.cfg.height;
-          this.collision.resolveHorizontal(z.position, z.cfg.radius, z.position.y, colHeight);
+          const colHeight = z.forcedCrawler ? 0.58 : Math.min(z.cfg.height, 2.08);
+          const colRadius = nearDoorway ? Math.min(z.cfg.radius, 0.37) : z.cfg.radius;
+          this.collision.resolveHorizontal(z.position, colRadius, z.position.y, colHeight);
 
           actualSpeed = Math.hypot(z.position.x - prevX, z.position.z - prevZ) / Math.max(0.001, dt);
+          if (z.state === 'CHASE' && moveSpeed > 0.25) {
+            if (actualSpeed < moveSpeed * 0.14) {
+              z.stuckTimer = (z.stuckTimer || 0) + dt;
+              if (z.stuckTimer > 0.85) {
+                z.stuckTimer = 0;
+                z.path.length = 0;
+                z.pathTimer = 0;
+                if (z.activePortalTransit && z.activePortalTransit.timer < 2.4) {
+                  z.activePortalTransit = null;
+                }
+                const sideSign = z.id % 2 === 0 ? 1 : -1;
+                z.position.x += -goalVz * sideSign * 0.14;
+                z.position.z += goalVx * sideSign * 0.14;
+                this.collision.resolveHorizontal(z.position, colRadius, z.position.y, colHeight);
+              }
+            } else {
+              z.stuckTimer = Math.max(0, (z.stuckTimer || 0) - dt * 2.0);
+            }
+          }
+
           const targetYaw = Math.atan2(vx, vz);
           let yawDiff = targetYaw - z.yaw;
           while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;

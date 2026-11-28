@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { CONFIG, t } from './config.js?v=1.4.3';
-import { clamp } from './utils.js?v=1.4.3';
-import { ITEMS, createItemMesh3D } from './items.js?v=1.4.3';
-import { RagdollSystem } from './ragdoll.js?v=1.4.3';
+import { CONFIG, t } from './config.js?v=1.5.3';
+import { clamp } from './utils.js?v=1.5.3';
+import { ITEMS, createItemMesh3D } from './items.js?v=1.5.3';
+import { RagdollSystem } from './ragdoll.js?v=1.5.3';
 
 const FIREARM_ANIM_MAP = {
   pistol_9mm: { fire: 'pistol_fire', reload: 'pistol_reload' },
@@ -50,10 +50,21 @@ export class CombatSystem {
       this.zombieManager.onZombieLimbSevered = (z, info) => this.handleZombieLimbSevered(z, info);
     }
 
-    // Luz e malha de clarao de disparo (Muzzle Flash) acopladas na camera
+    // Luz e malha de clarao de disparo (Muzzle Flash) acopladas na camera (visible=true permanente!)
     this.muzzleLight = new THREE.PointLight(0xffb84a, 0, 11, 1.8);
+    this.muzzleLight.visible = true;
     this.muzzleLight.position.set(0.20, -0.14, -0.82);
     this.camera.add(this.muzzleLight);
+
+    // Pool fixo de 2 PointLights permanentes para zonas de fogo de Molotov (evita recompilacao de shaders GLSL no impacto!)
+    this.fireLightPool = [];
+    for (let i = 0; i < 2; i++) {
+      const fl = new THREE.PointLight(0xff7d24, 0, 13.5, 1.6);
+      fl.visible = true;
+      fl.position.set(0, -999, 0);
+      this.fxGroup.add(fl);
+      this.fireLightPool.push(fl);
+    }
 
     const flashMat = new THREE.MeshBasicMaterial({
       color: 0xffe07d,
@@ -1634,10 +1645,6 @@ export class CombatSystem {
       flames.push({ mesh: cone, phase: i * 1.3 });
     }
 
-    const fireLight = new THREE.PointLight(0xff7d24, 3.8, 13.5, 1.6);
-    fireLight.position.set(0, 0.85, 0);
-    root.add(fireLight);
-
     this.fxGroup.add(root);
     this.fireZones.push({
       pos: new THREE.Vector3(worldPos.x, gY, worldPos.z),
@@ -1646,7 +1653,6 @@ export class CombatSystem {
       tickTimer: 0.05,
       root,
       flames,
-      fireLight,
       time: 0
     });
   }
@@ -1779,7 +1785,6 @@ export class CombatSystem {
       fz.tickTimer -= dt;
 
       const fade = clamp(fz.life / 1.5, 0, 1);
-      fz.fireLight.intensity = (3.4 + Math.sin(fz.time * 24) * 0.75) * fade;
       for (const fl of fz.flames) {
         const sy = (0.75 + 0.42 * Math.abs(Math.sin(fz.time * 14 + fl.phase))) * fade;
         fl.mesh.scale.set(fade, Math.max(0.05, sy), fade);
@@ -1805,6 +1810,19 @@ export class CombatSystem {
       if (fz.life <= 0) {
         this.fxGroup.remove(fz.root);
         this.fireZones.splice(i, 1);
+      }
+    }
+
+    // Associa as zonas de fogo ativas ao pool fixo de PointLights (sem alterar NUM_POINT_LIGHTS!)
+    for (let li = 0; li < this.fireLightPool.length; li++) {
+      const pl = this.fireLightPool[li];
+      const fz = this.fireZones[this.fireZones.length - 1 - li];
+      if (fz) {
+        const fade = clamp(fz.life / 1.5, 0, 1);
+        pl.position.set(fz.pos.x, fz.pos.y + 0.87, fz.pos.z);
+        pl.intensity = (3.4 + Math.sin(fz.time * 24) * 0.75) * fade;
+      } else {
+        pl.intensity = 0;
       }
     }
   }
@@ -1861,6 +1879,9 @@ export class CombatSystem {
     this.trapInteractables = [];
     this.thrownProjectiles = [];
     this.fireZones = [];
+    for (const pl of this.fireLightPool) {
+      pl.intensity = 0;
+    }
     this.fireCooldown = 0;
     this.meleeCooldown = 0;
     this.reloadTimer = 0;

@@ -1,5 +1,5 @@
-import { CONFIG } from './config.js?v=1.4.3';
-import { ITEMS } from './items.js?v=1.4.3';
+import { CONFIG } from './config.js?v=1.5.3';
+import { ITEMS } from './items.js?v=1.5.3';
 
 export class InventorySystem {
   constructor(onChange = null) {

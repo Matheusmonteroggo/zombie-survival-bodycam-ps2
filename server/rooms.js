@@ -429,6 +429,7 @@ function installRooms(io) {
         trapType: cleanId(fx.trapType, 28),
         weaponId: cleanId(fx.weaponId, 28),
         destroyed: !!fx.destroyed,
+        lockedDoor: !!fx.lockedDoor,
         dmg: finite(fx.dmg) ? Math.max(0, Math.min(100, fx.dmg)) : 0,
         x: fx.x,
         y: fx.y,
@@ -691,7 +692,7 @@ function installRooms(io) {
       socket.to(room.code).emit('game:claimed', id);
     });
 
-    socket.on('game:object', (data) => {
+    socket.on('game:object', (data, cb) => {
       const { room, p } = get(socket);
       if (
         !p ||
@@ -703,13 +704,18 @@ function installRooms(io) {
         data.index < 0 ||
         data.index > 30
       ) {
-        return;
+        return ack(cb, { ok: false });
       }
+      const objKey = `${data.type}:${data.index}`;
+      const prev = room.objects.get(objKey);
+      const nextRev = (prev?.rev || 0) + 1;
       const safe = {
         type: data.type,
         index: data.index,
+        rev: nextRev,
         open: !!data.open,
         locked: !!data.locked,
+        lockHp: finite(data.lockHp) ? Math.max(0, Math.min(2000, Math.round(data.lockHp))) : 0,
         wired: !!data.wired,
         on: !!data.on,
         running: !!data.running,
@@ -723,7 +729,8 @@ function installRooms(io) {
           ? data.hp.slice(0, 5).map((v) => Math.max(0, Math.min(100, Number(v) || 0)))
           : []
       };
-      room.objects.set(`${safe.type}:${safe.index}`, safe);
+      room.objects.set(objKey, safe);
+      ack(cb, { ok: true, rev: nextRev });
       socket.to(room.code).emit('game:object', safe);
     });
 

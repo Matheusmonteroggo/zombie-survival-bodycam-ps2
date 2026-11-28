@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { applyBoxWorldUVs } from './utils.js?v=1.4.3';
+import { applyBoxWorldUVs } from './utils.js?v=1.5.3';
 
 export const RARITY_TIERS = {
   COMMON: {

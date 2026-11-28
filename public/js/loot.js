@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ITEMS, RARITY_TIERS, createItemMesh3D } from './items.js?v=1.4.3';
-import { applyBoxWorldUVs } from './utils.js?v=1.4.3';
+import { ITEMS, RARITY_TIERS, createItemMesh3D } from './items.js?v=1.5.3';
+import { applyBoxWorldUVs } from './utils.js?v=1.5.3';
 
 const LOOT_POOLS = {
   cabin_living: [
@@ -95,6 +95,12 @@ export class LootManager {
     this.splinters = [];
     this.supplyDrops = [];
     this.timeAcc = 0;
+
+    // PointLight permanente para sinalizador de Suprimento Aereo (visible=true, intensity=0 -> zero travamento ao chamar radio!)
+    this.airdropFlareLight = new THREE.PointLight(0xff3828, 0, 18, 1.6);
+    this.airdropFlareLight.visible = true;
+    this.airdropFlareLight.position.set(0, -999, 0);
+    this.group.add(this.airdropFlareLight);
 
     this.hitboxMat = new THREE.MeshBasicMaterial({ visible: false });
     this.containerWoodMat = new THREE.MeshStandardMaterial({
@@ -596,12 +602,14 @@ export class LootManager {
     }
 
     // Quedas de suprimentos aereas com paraquedas e sinalizador de fumaca vermelha
+    let activeFlareDrop = null;
     for (let i = this.supplyDrops.length - 1; i >= 0; i--) {
       const sd = this.supplyDrops[i];
       if (!sd.landed) {
         sd.currentY = Math.max(sd.groundY, sd.currentY - dt * 4.4);
         sd.dropRoot.position.y = sd.currentY;
         sd.chuteGroup.rotation.y += dt * 0.6;
+        if (!activeFlareDrop) activeFlareDrop = sd;
         if (sd.currentY <= sd.groundY + 0.01) {
           sd.landed = true;
           sd.chuteGroup.visible = false;
@@ -610,10 +618,8 @@ export class LootManager {
         }
       } else {
         sd.flareLife -= dt;
-        if (sd.flareLight) {
-          sd.flareLight.intensity = sd.flareLife > 0 ? 3.2 + Math.sin(this.timeAcc * 22) * 0.85 : 0;
-        }
         if (sd.flareLife > 0) {
+          if (!activeFlareDrop) activeFlareDrop = sd;
           sd.smokeTimer -= dt;
           if (sd.smokeTimer <= 0) {
             sd.smokeTimer = 0.22;
@@ -638,6 +644,18 @@ export class LootManager {
         pf.mesh.position.y += dt * 1.35;
         pf.mesh.position.x += Math.sin(this.timeAcc * 2 + pIdx) * dt * 0.25;
         pf.mesh.scale.addScalar(dt * 0.55);
+      }
+    }
+    if (this.airdropFlareLight) {
+      if (activeFlareDrop) {
+        this.airdropFlareLight.position.set(
+          activeFlareDrop.x + 0.52,
+          activeFlareDrop.currentY + 0.35,
+          activeFlareDrop.z + 0.35
+        );
+        this.airdropFlareLight.intensity = 3.2 + Math.sin(this.timeAcc * 22) * 0.85;
+      } else {
+        this.airdropFlareLight.intensity = 0;
       }
     }
   }
@@ -730,10 +748,6 @@ export class LootManager {
     flareStick.rotation.z = 0.45;
     dropRoot.add(flareStick);
 
-    const flareLight = new THREE.PointLight(0xff3828, 3.4, 18, 1.6);
-    flareLight.position.set(0.52, 0.35, 0.35);
-    dropRoot.add(flareLight);
-
     const smokeMat = new THREE.MeshBasicMaterial({
       color: 0xd9382e,
       transparent: true,
@@ -780,7 +794,6 @@ export class LootManager {
       smokeTimer: 0.1,
       dropRoot,
       chuteGroup,
-      flareLight,
       smokeMat,
       colliderBox,
       itemsSnapshot: itemsInside.map((it) => ({ itemId: it.itemId, count: it.count })),

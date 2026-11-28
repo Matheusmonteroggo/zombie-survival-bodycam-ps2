@@ -1,0 +1,83 @@
+{
+  "name": "noite-na-mata-desktop",
+  "productName": "Noite na Mata",
+  "version": "1.5.3",
+  "description": "Cliente desktop do jogo Noite na Mata — Bodycam Survival Horror (PS2 Edition)",
+  "author": "Matheusmonteroggo",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "homepage": "https://github.com/Matheusmonteroggo/zombie-survival-bodycam-ps2",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Matheusmonteroggo/zombie-survival-bodycam-ps2.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke-test",
+    "dist": "electron-builder --win --x64 --publish never",
+    "dist:nsis": "electron-builder --win nsis --x64 --publish never",
+    "dist:portable": "electron-builder --win portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.matheusmonteroggo.noitenamata",
+    "productName": "Noite na Mata",
+    "copyright": "Copyright © 2026 Matheusmonteroggo",
+    "asar": true,
+    "compression": "normal",
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "splash.html",
+      "offline.html",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Noite na Mata",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "language": "1046",
+      "artifactName": "NoiteNaMata-Setup-${version}.${ext}",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "NoiteNaMata-Portable-${version}.${ext}",
+      "requestExecutionLevel": "user"
+    }
+  }
+}
