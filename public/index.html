@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOBREVIVÊNCIA ZUMBI — BODYCAM PS2</title>
+  <link rel="stylesheet" href="./style.css?v=0.3.0" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport-wrapper">
+    <canvas id="game-canvas"></canvas>
+    <div id="damage-flash-overlay" aria-hidden="true"></div>
+    <div id="ps2-scanline-overlay" aria-hidden="true"></div>
+    <div id="vignette-overlay" aria-hidden="true"></div>
+  </div>
+
+  <!-- HUD EM JOGO -->
+  <div id="hud" class="hidden">
+    <div class="hud-top-left">
+      <div class="bodycam-badge">
+        <span class="rec-dot"></span>
+        <span class="rec-text">REC</span>
+        <span class="cam-id">AXON-BC01 // PS2-LOWRES</span>
+      </div>
+      <div id="hud-timestamp" class="hud-mono">27/11/2026 06:00:00</div>
+      <div id="hud-location" class="hud-location">CABANA ABANDONADA</div>
+      <div id="hud-fps" class="hud-fps">60 FPS</div>
+    </div>
+
+    <div class="hud-top-center">
+      <div class="compass-box">
+        <span id="hud-compass-dir">N</span>
+        <span id="hud-compass-deg">000°</span>
+      </div>
+      <div id="hud-cabin-dist" class="hud-subinfo">CABANA: 0.0m</div>
+      <div id="hud-wave-banner" class="wave-alert-banner hidden">ONDA NOTURNA 1</div>
+    </div>
+
+    <div class="hud-top-right">
+      <div id="hud-phase-badge" class="phase-badge day">DIA 1 — MANHÃ</div>
+      <div id="hud-timer" class="hud-timer">05:00</div>
+      <div class="cycle-progress-track">
+        <div id="hud-cycle-bar" class="cycle-progress-fill"></div>
+      </div>
+      <div id="hud-kills-badge" class="hud-subinfo">ABATES: 0 • ZUMBIS: 0</div>
+      <div id="hud-skip-hint" class="hud-subinfo">[T] Pular para a Noite</div>
+    </div>
+
+    <div class="hud-center">
+      <div id="crosshair"></div>
+      <div id="hitmarker" class="hitmarker hidden"></div>
+      <div id="interaction-prompt" class="interaction-prompt hidden">
+        <div id="interaction-text">[E] ABRIR PORTA</div>
+        <div id="interaction-subtext" class="interaction-subtext">[SEGURE E] TRANCAR</div>
+        <div id="barricade-hud-box" class="barricade-hud-box hidden">
+          <div id="barricade-hud-label" class="barricade-hud-label">BARRICADA: 3/5 TÁBUAS • 100%</div>
+          <div class="barricade-hp-track">
+            <div id="barricade-hp-fill" class="barricade-hp-fill" style="width: 100%"></div>
+          </div>
+        </div>
+        <div id="interaction-hold-wrap" class="hold-bar-wrap hidden">
+          <div id="interaction-hold-bar" class="hold-bar-fill"></div>
+        </div>
+      </div>
+      <div id="pointer-hint" class="pointer-hint">
+        Clique na tela para capturar o mouse • [TAB] Mochila • [ESC] Pausa
+      </div>
+    </div>
+
+    <div id="hud-toast" class="hud-toast hidden"></div>
+
+    <div class="hud-bottom-left">
+      <div class="stat-row">
+        <span id="lbl-health" class="stat-label">VIDA</span>
+        <div class="stat-bar">
+          <div id="bar-health" class="stat-fill health" style="width: 100%"></div>
+        </div>
+        <span id="val-health" class="stat-num">100</span>
+      </div>
+      <div class="stat-row">
+        <span id="lbl-stamina" class="stat-label">STAMINA</span>
+        <div class="stat-bar">
+          <div id="bar-stamina" class="stat-fill stamina" style="width: 100%"></div>
+        </div>
+        <span id="val-stamina" class="stat-num">100</span>
+      </div>
+      <div class="mini-stats-grid">
+        <div class="mini-stat">
+          <span id="lbl-hunger">FOME</span>
+          <div class="mini-bar"><div id="bar-hunger" class="mini-fill hunger" style="width: 100%"></div></div>
+        </div>
+        <div class="mini-stat">
+          <span id="lbl-thirst">SEDE</span>
+          <div class="mini-bar"><div id="bar-thirst" class="mini-fill thirst" style="width: 100%"></div></div>
+        </div>
+      </div>
+      <div class="status-pills">
+        <span id="hud-stance" class="pill">EM PÉ</span>
+        <span id="hud-flashlight" class="pill">LANTERNA: OFF [F] (100%)</span>
+        <span id="hud-weight-pill" class="pill">PESO: 0.0/25.0 KG [TAB]</span>
+        <span id="hud-bleeding-pill" class="pill bleeding hidden">SANGRANDO!</span>
+      </div>
+      <div id="hud-light-exposure" class="light-exposure-row stealth">
+        LUZES: 1/7 • DETECÇÃO ZUMBI: FURTIVO (+6%)
+      </div>
+    </div>
+
+    <!-- HOTBAR DE 6 SLOTS (CENTRO INFERIOR) -->
+    <div class="hud-bottom-center">
+      <div id="hotbar-equipped-label" class="hotbar-equipped-label">MÃOS LIVRES • [TAB] MOCHILA</div>
+      <div id="hud-hotbar" class="hotbar-row"></div>
+    </div>
+
+    <!-- CONTADOR DE MUNIÇÃO / ARMA DE FOGO (CANTO INFERIOR DIREITO) -->
+    <div id="hud-ammo-box" class="hud-ammo-box hidden">
+      <div id="hud-ammo-main" class="hud-ammo-main">12 <span class="ammo-sep">/</span> 28</div>
+      <div id="hud-ammo-sub" class="hud-ammo-sub">[R] RECARREGAR</div>
+    </div>
+  </div>
+
+  <!-- MODAL DE INVENTÁRIO / MOCHILA ([TAB] OU [I]) -->
+  <div id="inventory-modal" class="modal-backdrop hidden">
+    <div class="menu-panel inv-panel">
+      <div class="inv-header">
+        <div>
+          <div class="panel-tag">INVENTÁRIO POR PESO &amp; RARIDADE</div>
+          <h2 id="inv-title">MOCHILA DE SOBREVIVÊNCIA</h2>
+        </div>
+        <div class="inv-weight-box">
+          <div id="inv-weight-label" class="inv-weight-label">PESO: 0.0 / 25.0 KG</div>
+          <div class="inv-weight-track">
+            <div id="inv-weight-fill" class="inv-weight-fill" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="inv-body-layout">
+        <div class="inv-grids-col">
+          <div id="inv-hotbar-title" class="inv-section-label">ATALHOS RÁPIDOS (HOTBAR 1–6) — DUPLO CLIQUE P/ MOVER</div>
+          <div id="inv-hotbar-grid" class="inv-grid hotbar-grid"></div>
+
+          <div id="inv-backpack-title" class="inv-section-label">COMPARTIMENTOS DA MOCHILA (18 SLOTS)</div>
+          <div id="inv-backpack-grid" class="inv-grid backpack-grid"></div>
+        </div>
+
+        <div class="inv-inspector-col">
+          <div id="inv-inspector-empty" class="inv-inspector-empty">
+            Selecione qualquer item na Hotbar ou na Mochila para inspecionar, consumir, mover, dividir ou largar no chão.
+          </div>
+          <div id="inv-inspector-content" class="inv-inspector-content hidden">
+            <div class="inv-item-head">
+              <img id="inv-insp-icon" class="inv-insp-icon" alt="" />
+              <div>
+                <div id="inv-insp-rarity" class="inv-rarity-badge">COMUM</div>
+                <div id="inv-insp-name" class="inv-insp-name">Tábua de Madeira</div>
+                <div id="inv-insp-meta" class="inv-insp-meta">Peso: 1.4 kg • Qtd: x1</div>
+              </div>
+            </div>
+            <p id="inv-insp-desc" class="inv-insp-desc"></p>
+            <div class="inv-action-stack">
+              <button id="btn-inv-use" class="menu-btn primary">USAR / CONSUMIR [Q]</button>
+              <button id="btn-inv-transfer" class="menu-btn">MOVER P/ HOTBAR ↔ MOCHILA</button>
+              <button id="btn-inv-split" class="menu-btn">DIVIDIR (1/2)</button>
+              <button id="btn-inv-drop" class="menu-btn danger">LARGAR NO CHÃO [G]</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="inv-footer">
+        <span>Dica: Segure <strong>[E]</strong> em janelas para pregar tábuas • <strong>[R]</strong> repara • Segure <strong>[X]</strong> arranca tábua</span>
+        <button id="btn-close-inventory" class="menu-btn">FECHAR [TAB]</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AVISO DE CONTEÚDO / GORE NA 1ª EXECUÇÃO -->
+  <div id="gore-warning-modal" class="modal-backdrop hidden">
+    <div class="menu-panel warning-panel">
+      <div class="panel-tag">AVISO DE CONTEÚDO</div>
+      <h2>VIOLÊNCIA E TERROR DE SOBREVIVÊNCIA</h2>
+      <p>
+        Este jogo apresenta atmosfera opressiva, escuridão intensa e sistema configurável de violência gráfica (gore low-poly).
+        Você pode alterar essa preferência a qualquer momento nas Configurações.
+      </p>
+      <div class="btn-group">
+        <button id="btn-gore-enable" class="menu-btn primary">MANTER GORE ATIVADO (PADRÃO)</button>
+        <button id="btn-gore-disable" class="menu-btn">DESATIVAR GORE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MENU PRINCIPAL -->
+  <div id="main-menu" class="modal-backdrop">
+    <div class="menu-panel">
+      <div class="panel-tag">BUILD 0.3.0 // ETAPA 3 — ZUMBIS, IA, COMBATE &amp; ARMADILHAS</div>
+      <h1 id="menu-title">NOITE NA MATA // BODYCAM PS2</h1>
+      <p id="menu-subtitle" class="subtitle">ETAPA 3 — ZUMBIS, IA, COMBATE &amp; ARMADILHAS</p>
+
+      <div class="btn-stack">
+        <button id="btn-play-solo" class="menu-btn primary">JOGAR SOLO</button>
+        <button id="btn-multiplayer-info" class="menu-btn">MULTIPLAYER (STATUS)</button>
+        <button id="btn-open-settings" class="menu-btn">CONFIGURAÇÕES</button>
+        <button id="btn-open-controls" class="menu-btn">CONTROLES</button>
+        <button id="btn-open-credits" class="menu-btn">CRÉDITOS</button>
+      </div>
+
+      <div class="menu-footer">
+        <span>Ciclo Real: 5 min Dia / 10 min Noite</span>
+        <span>7 Classes Zumbi • IA A* • Armas &amp; Armadilhas</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MENU DE PAUSA -->
+  <div id="pause-menu" class="modal-backdrop hidden">
+    <div class="menu-panel">
+      <div class="panel-tag">JOGO PAUSADO</div>
+      <h2>PAUSA</h2>
+      <div class="btn-stack">
+        <button id="btn-resume" class="menu-btn primary">CONTINUAR PARTIDA</button>
+        <button id="btn-pause-skip-day" class="menu-btn">PULAR PARA A NOITE [T]</button>
+        <button id="btn-pause-settings" class="menu-btn">CONFIGURAÇÕES</button>
+        <button id="btn-pause-controls" class="menu-btn">CONTROLES</button>
+        <button id="btn-quit-menu" class="menu-btn danger">SAIR PARA O MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE CONFIGURAÇÕES -->
+  <div id="settings-modal" class="modal-backdrop hidden">
+    <div class="menu-panel wide">
+      <div class="panel-tag">PREFERÊNCIAS DO SISTEMA</div>
+      <h2>CONFIGURAÇÕES</h2>
+
+      <div class="settings-grid">
+        <label for="sel-preset">Qualidade / Resolução PS2</label>
+        <select id="sel-preset">
+          <option value="LOW">Baixo (360p PS2)</option>
+          <option value="MEDIUM">Médio (480p PS2)</option>
+          <option value="HIGH">Alto (Nitidez Retrô)</option>
+        </select>
+
+        <label for="rng-sens">Sensibilidade do Mouse (<span id="lbl-sens-val">1.0</span>)</label>
+        <input id="rng-sens" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
+
+        <label for="rng-fov">Campo de Visão / FOV (<span id="lbl-fov-val">74</span>°)</label>
+        <input id="rng-fov" type="range" min="60" max="95" step="1" value="74" />
+
+        <label for="sel-lang">Idioma / Language</label>
+        <select id="sel-lang">
+          <option value="pt-BR">Português (Brasil)</option>
+          <option value="en">English</option>
+        </select>
+
+        <label for="chk-bob">Movimentação Natural Bodycam (Head-Bob)</label>
+        <input id="chk-bob" type="checkbox" checked />
+
+        <label for="chk-gore">Sistema de Violência (Gore)</label>
+        <input id="chk-gore" type="checkbox" checked />
+
+        <label for="chk-fps">Mostrar Contador de FPS</label>
+        <input id="chk-fps" type="checkbox" checked />
+
+        <label for="inp-seed">Seed do Mundo (vazio = aleatória)</label>
+        <input id="inp-seed" type="text" maxlength="20" placeholder="Ex: MATA-1999" />
+      </div>
+
+      <p class="settings-note">
+        Nota: Alterar o Preset de Vegetação ou a Seed aplica-se imediatamente na próxima partida iniciada; resolução interna, sensibilidade, FOV e idioma atualizam na hora.
+      </p>
+
+      <div class="btn-group">
+        <button id="btn-save-settings" class="menu-btn primary">SALVAR E VOLTAR</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE CONTROLES -->
+  <div id="controls-modal" class="modal-backdrop hidden">
+    <div class="menu-panel wide">
+      <div class="panel-tag">MANUAL DE SOBREVIVÊNCIA — ETAPA 3</div>
+      <h2>CONTROLES &amp; INTERAÇÕES</h2>
+      <div class="controls-table">
+        <div><strong>WASD / Shift / Ctrl ou C</strong> — Mover • Correr • Agachar</div>
+        <div><strong>1–6 / Roda do Mouse</strong> — Selecionar arma, ferramenta, consumível ou armadilha</div>
+        <div><strong>Clique Esquerdo</strong> — Atirar • Atacar Corpo a Corpo • Posicionar Armadilha • Martelar</div>
+        <div><strong>R</strong> — Recarregar Arma de Fogo • Reparar Barricada • Recarga Rápida de Pilha</div>
+        <div><strong>Q / Clique Direito</strong> — Consumir Item (Beber, Comer, Enfaixar Sangramento, Adrenalina)</div>
+        <div><strong>E (Toque)</strong> — Pegar Loot • Rearmar Armadilha de Urso • Portas/Janelas/Luzes/Cama</div>
+        <div><strong>E (Segurar)</strong> — Pregar Tábua • Recolher Armadilha • Vasculhar Baú • Trancar Porta</div>
+        <div><strong>X (Segurar)</strong> — Arrancar Tábua • <strong>G</strong> — Largar Item • <strong>TAB</strong> — Mochila</div>
+        <div><strong>F</strong> — Lanterna • <strong>T</strong> — Pular Dia • <strong>P / Esc</strong> — Pausar</div>
+      </div>
+      <div class="btn-group">
+        <button id="btn-close-controls" class="menu-btn primary">FECHAR</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE INFORMAÇÃO (MULTIPLAYER / CRÉDITOS) -->
+  <div id="info-modal" class="modal-backdrop hidden">
+    <div class="menu-panel">
+      <div id="info-modal-tag" class="panel-tag">INFORMAÇÃO</div>
+      <h2 id="info-modal-title">DETALHES</h2>
+      <div id="info-modal-body" class="info-body"></div>
+      <div class="btn-group">
+        <button id="btn-close-info" class="menu-btn primary">FECHAR</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TELA DE AMANHECER / VITÓRIA -->
+  <div id="dawn-screen" class="modal-backdrop hidden">
+    <div class="menu-panel">
+      <div class="panel-tag">SOBREVIVÊNCIA CONCLUÍDA</div>
+      <h2 id="dawn-title">AMANHECER ALCANÇADO</h2>
+      <p id="dawn-subtitle">Você sobreviveu aos 10 minutos de escuridão.</p>
+      <div id="dawn-stats" class="info-body"></div>
+      <div class="btn-stack">
+        <button id="btn-continue-endless" class="menu-btn primary">CONTINUAR (MODO INFINITO)</button>
+        <button id="btn-dawn-menu" class="menu-btn">SAIR PARA O MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TELA DE MORTE / GAME OVER -->
+  <div id="death-screen" class="modal-backdrop death-backdrop hidden">
+    <div class="menu-panel death-panel">
+      <div class="panel-tag death-tag">SINAL VITAL PERDIDO // AXON-BC01</div>
+      <h2 id="death-title">VOCÊ MORREU</h2>
+      <p id="death-subtitle">Seu sinal vital cessou na escuridão da floresta.</p>
+      <div id="death-stats" class="info-body"></div>
+      <div class="btn-stack">
+        <button id="btn-retry-run" class="menu-btn primary">TENTAR NOVAMENTE</button>
+        <button id="btn-death-menu" class="menu-btn danger">VOLTAR AO MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js?v=0.3.0"></script>
+</body>
+</html>

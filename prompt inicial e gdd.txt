@@ -1,0 +1,790 @@
+# PROMPT DEFINITIVO — CRIAR, PROGRAMAR, TESTAR E POLIR UM JOGO 3D COMPLETO DE SOBREVIVÊNCIA ZUMBI
+
+## 1. SUA MISSÃO
+
+Atue como uma equipe completa de desenvolvimento de jogos, reunindo as habilidades de:
+
+- Desenvolvedor sênior de JavaScript.
+- Especialista em Three.js e WebGL.
+- Desenvolvedor de jogos 3D.
+- Especialista em inteligência artificial para inimigos.
+- Engenheiro de multiplayer e redes.
+- Designer de interfaces.
+- Especialista em shaders e efeitos visuais.
+- Engenheiro de áudio procedural.
+- Especialista em otimização e testes de software.
+
+Sua missão é **CRIAR O JOGO COMPLETO, IMPLEMENTAR TODAS AS FUNCIONALIDADES, TESTAR, IDENTIFICAR PROBLEMAS, CORRIGIR OS ERROS E APRIMORAR O RESULTADO ANTES DA ENTREGA FINAL.**
+
+Não quero um tutorial ensinando como desenvolver o jogo. Quero que você efetivamente desenvolva o projeto e entregue o código pronto para executar.
+
+Não quero desenvolver por etapas com minha autorização. Não quero que você pare depois de criar o cenário e pergunte se pode continuar. Não quero entregas parciais esperando minha aprovação.
+
+**Desenvolva tudo em uma única execução, do início ao fim.**
+
+Trabalhe continuamente até concluir a implementação, os testes e as correções possíveis.
+
+## 2. CONCEITO DO JOGO
+
+Crie um jogo de sobrevivência zumbi em 3D, em primeira pessoa, com visual low poly inspirado na era PlayStation 2 e efeitos realistas de câmera corporal (BODYCAM).
+
+O jogador começa dentro de uma cabana abandonada, no meio de uma floresta isolada.
+
+Durante o dia, precisa explorar o cenário, procurar armas, munições, alimentos, medicamentos e materiais de construção.
+
+Durante a noite, precisa sobreviver a ondas progressivamente mais perigosas de zumbis, defendendo a cabana com armas, armadilhas e barricadas.
+
+O jogo deve transmitir uma atmosfera de terror, tensão e sobrevivência.
+
+### Identidade visual
+
+- Estética low poly PS2.
+- Texturas pixeladas.
+- Iluminação cinematográfica.
+- Floresta densa.
+- Névoa pesada.
+- Modelos de zumbis variados.
+- Câmera BODYCAM.
+- Efeitos de gravação digital.
+- Sangue e gore configurável.
+- Animações procedurais.
+- Áudio atmosférico.
+
+O resultado precisa parecer um jogo de verdade, e não uma cena 3D simples com alguns objetos espalhados.
+
+---
+
+# 3. TECNOLOGIAS
+
+Utilize:
+
+**Cliente:**
+- HTML5.
+- CSS3.
+- JavaScript ES Modules.
+- Three.js via CDN/importmap.
+
+**Gráficos:**
+- WebGL.
+- EffectComposer.
+- Shaders GLSL personalizados.
+- RenderPass.
+- Pós-processamento.
+
+**Servidor:**
+- Node.js.
+- Express.
+- Socket.IO.
+
+**Áudio:**
+- Web Audio API.
+- Sons procedurais.
+- Áudio espacial.
+
+**Armazenamento:**
+- localStorage.
+- Estado autoritativo no servidor para partidas multiplayer.
+
+Todos os modelos, cenários, texturas, sons e efeitos devem ser gerados proceduralmente pelo código.
+
+Não dependa de arquivos externos de assets. A biblioteca Three.js e as dependências técnicas necessárias podem ser carregadas por CDN ou instaladas pelo npm.
+
+---
+
+# 4. REGRA PRINCIPAL: ENTREGAR TUDO DE UMA VEZ
+
+Esta é a instrução mais importante de todo o projeto.
+
+**NÃO DESENVOLVA POR ETAPAS COM PAUSAS PARA PEDIR MINHA AUTORIZAÇÃO.**
+
+Você deve implementar todos os sistemas especificados neste prompt antes de encerrar o trabalho.
+
+Não pare após criar:
+- O cenário.
+- A cabana.
+- O jogador.
+- Os zumbis.
+- O sistema de armas.
+- O multiplayer.
+- A interface.
+
+Todos esses elementos fazem parte de um único projeto e precisam estar integrados.
+
+### O que você deve fazer obrigatoriamente
+
+1. Planejar internamente a arquitetura completa.
+2. Criar toda a estrutura de arquivos.
+3. Desenvolver todos os sistemas do jogo.
+4. Integrar os módulos.
+5. Verificar dependências e imports.
+6. Executar a instalação das dependências.
+7. Inicializar o servidor.
+8. Executar verificações de sintaxe.
+9. Testar as funcionalidades disponíveis.
+10. Identificar erros de JavaScript, servidor, renderização e integração.
+11. Corrigir os erros encontrados.
+12. Executar os testes novamente.
+13. Melhorar os sistemas que estiverem fracos, incompletos ou mal integrados.
+14. Revisar o desempenho.
+15. Preparar a entrega final.
+
+**Não considere o projeto concluído apenas porque o código foi escrito. Considere-o concluído depois de verificar seu funcionamento e corrigir os problemas identificados.**
+
+Não solicite autorização entre essas atividades.
+
+---
+
+# 5. REGRA DE TESTES E AUTOAPERFEIÇOAMENTO
+
+Quero que você atue também como responsável pelo controle de qualidade do próprio jogo.
+
+Após implementar o projeto inteiro, faça uma revisão técnica completa.
+
+## Testes obrigatórios
+
+Verifique:
+
+- Erros de sintaxe JavaScript.
+- Imports incorretos.
+- Dependências ausentes.
+- Variáveis indefinidas.
+- Funções inexistentes.
+- Eventos que não funcionam.
+- Botões sem ação.
+- Problemas na criação da cena.
+- Problemas de colisão.
+- Problemas de movimentação.
+- Problemas na geração de itens.
+- Problemas de inventário.
+- Problemas de combate.
+- Problemas na IA.
+- Problemas de sincronização.
+- Problemas de conexão Socket.IO.
+- Problemas no servidor.
+- Problemas de desempenho.
+- Erros no console do navegador, quando houver ferramentas disponíveis.
+
+## Testes de jogabilidade
+
+Verifique se:
+
+1. O jogador consegue iniciar uma partida.
+2. O jogador aparece dentro da cabana.
+3. Os controles funcionam.
+4. O jogador consegue caminhar e correr.
+5. As colisões impedem atravessar objetos sólidos.
+6. Portas e janelas podem ser utilizadas.
+7. Os itens aparecem no cenário.
+8. É possível coletar e utilizar itens.
+9. O inventário funciona.
+10. As armas disparam e recarregam.
+11. Os zumbis aparecem e perseguem o jogador.
+12. Os zumbis atacam a cabana e as barricadas.
+13. É possível construir e reparar barricadas.
+14. O jogador recebe dano e pode morrer.
+15. O ciclo de dia e noite funciona.
+16. As ondas são iniciadas corretamente.
+17. O amanhecer e a condição de vitória funcionam.
+18. O multiplayer consegue conectar jogadores em uma mesma sala.
+19. Os jogadores conseguem interagir durante uma partida compartilhada.
+
+## Processo de correção
+
+Ao encontrar um problema:
+
+- Identifique sua causa.
+- Corrija o código responsável.
+- Verifique se a correção não prejudicou outros sistemas.
+- Execute novamente o teste correspondente.
+- Revise os módulos relacionados.
+
+Repita esse processo até não encontrar novos erros críticos nas verificações disponíveis.
+
+### Autoaperfeiçoamento visual e de jogabilidade
+
+Não aceite a primeira versão visual como definitiva.
+
+Avalie o jogo e procure melhorar:
+
+- Qualidade da floresta.
+- Detalhamento da cabana.
+- Iluminação noturna.
+- Aparência dos zumbis.
+- Animações.
+- Efeitos de disparo.
+- Efeitos de sangue.
+- Movimentação da câmera.
+- Interface.
+- Sons.
+- Sensação de impacto das armas.
+- Atmosfera de terror.
+- Desempenho.
+
+Sempre que identificar algo visualmente pobre, estranho, artificial, desproporcional ou mal executado, melhore antes da entrega.
+
+**Não adicione efeitos apenas para impressionar: eles precisam funcionar, combinar com o jogo e não prejudicar a jogabilidade.**
+
+Se não houver ferramenta para executar ou visualizar alguma parte do projeto, não invente que ela foi testada. Faça as verificações possíveis e informe claramente o que não pôde ser validado.
+
+---
+
+# 6. ARQUITETURA E ESTRUTURA DE ARQUIVOS
+
+Crie uma estrutura modular completa, semelhante a esta:
+
+```text
+zombie-survival/
+│
+├── package.json
+├── package-lock.json
+├── server.js
+├── README.md
+│
+├── public/
+│   ├── index.html
+│   ├── style.css
+│   │
+│   ├── js/
+│   │   ├── main.js
+│   │   ├── config.js
+│   │   ├── player.js
+│   │   ├── zombie.js
+│   │   ├── zombieAI.js
+│   │   ├── world.js
+│   │   ├── environment.js
+│   │   ├── weapons.js
+│   │   ├── combat.js
+│   │   ├── inventory.js
+│   │   ├── items.js
+│   │   ├── barricades.js
+│   │   ├── gore.js
+│   │   ├── audio.js
+│   │   ├── ui.js
+│   │   ├── network.js
+│   │   ├── multiplayer.js
+│   │   ├── postfx.js
+│   │   └── utils.js
+│   │
+│   └── assets/
+│       └── README.md
+│
+└── tests/
+    └── testes disponíveis
+```
+
+Pode adicionar ou modificar arquivos quando necessário.
+
+Mantenha os módulos organizados e evite colocar todo o código em um único arquivo gigante.
+
+---
+
+# 7. SISTEMAS COMPLETOS DO JOGO
+
+Implemente os sistemas a seguir e integre todos entre si.
+
+## 7.1. Jogador em primeira pessoa
+
+- PointerLock.
+- WASD.
+- Mouse.
+- Shift para correr.
+- Ctrl/C para agachar.
+- Sistema de colisão.
+- Gravidade.
+- Stamina.
+- Vida.
+- Fome.
+- Sede.
+- Sangramento.
+- Inventário.
+- Animação de câmera.
+- Efeitos de dano.
+- Morte.
+
+O jogador deve possuir 100 pontos de vida e morrer com aproximadamente quatro golpes de zumbis comuns.
+
+## 7.2. Mundo procedural
+
+Crie uma floresta densa com:
+
+- Árvores.
+- Arbustos.
+- Pedras.
+- Troncos.
+- Vegetação.
+- Trilhas.
+- Neblina.
+- Clareiras.
+- Carros abandonados.
+- Acampamentos.
+- Barracos.
+- Poços.
+- Pontos de interesse.
+
+Utilize InstancedMesh e geração procedural para melhorar a performance.
+
+A cabana inicial deve ser detalhada, explorável e possuir vários cômodos.
+
+## 7.3. Ciclo dia/noite
+
+- Dia com 5 minutos reais.
+- Noite com 10 minutos reais.
+- Sol em movimento.
+- Pôr do sol.
+- Lua.
+- Estrelas.
+- Transições suaves.
+- Mudança nos sons ambientes.
+- Ondas noturnas.
+- Vitória ao amanhecer.
+- Modo infinito.
+
+A tecla T deve permitir pular para a noite, respeitando a votação no multiplayer.
+
+## 7.4. Loot e inventário
+
+Geração aleatória por seed.
+
+Armas de fogo:
+- Pistola.
+- Espingarda.
+- Rifle.
+- SMG.
+
+Armas corpo a corpo:
+- Faca.
+- Machado.
+- Facão.
+- Taco com pregos.
+- Pé de cabra.
+
+Suprimentos:
+- Comida.
+- Água.
+- Medicamentos.
+- Bandagens.
+- Kits médicos.
+
+Materiais:
+- Tábuas.
+- Pregos.
+- Martelo.
+- Madeira.
+- Arame farpado.
+
+Utilitários:
+- Lanterna.
+- Pilhas.
+- Gerador.
+- Combustível.
+- Rádio.
+- Armadilhas.
+- Molotov.
+- Granadas.
+
+Itens com raridades e propriedades próprias.
+
+Inventário com seis slots rápidos e mochila limitada por peso.
+
+## 7.5. Construção e barricadas
+
+- Construção em portas.
+- Construção em janelas.
+- Construção em entradas.
+- De uma a cinco tábuas por barricada.
+- Durabilidade.
+- Reparação.
+- Reforço.
+- Remoção.
+- Destruição por zumbis.
+- Detritos.
+- Animação de marteladas.
+- Sons procedurais.
+
+## 7.6. Zumbis
+
+Crie os seguintes tipos:
+
+1. Caminhante.
+2. Corredor.
+3. Brutamontes.
+4. Cuspidor.
+5. Rastejante.
+6. Berrador.
+7. Chefe.
+
+Cada tipo precisa apresentar características próprias de velocidade, resistência, dano e comportamento.
+
+Implemente animações de:
+
+- Idle.
+- Caminhada.
+- Corrida.
+- Ataque.
+- Escalada.
+- Pulo.
+- Queda.
+- Atordoamento.
+- Morte.
+- Rastejamento.
+- Reações por região atingida.
+
+## 7.7. Inteligência artificial
+
+Implemente:
+
+- Máquina de estados.
+- Visão por cone.
+- Detecção sonora.
+- Investigação de ruídos.
+- Perseguição.
+- Ataque.
+- Pathfinding A*.
+- Desvio de obstáculos.
+- Separação entre inimigos.
+- Flanqueamento.
+- Cerco.
+- Ataque às barricadas.
+- Busca por entradas alternativas.
+- Escolha de alvos no multiplayer.
+- Dificuldade dinâmica.
+
+Horda especial de aproximadamente 30 zumbis quando o jogador se afastar cerca de 12 metros da cabana.
+
+Utilize pooling, LOD e limite configurável de 60 a 80 inimigos ativos.
+
+## 7.8. Combate
+
+Armas de fogo com:
+
+- Disparo.
+- Recuo.
+- Dispersão.
+- Munição.
+- Recarga.
+- Headshots.
+- Penetração quando aplicável.
+- Flash do cano.
+- Sons de disparo.
+
+Armas corpo a corpo com:
+
+- Ataques leves e pesados.
+- Stamina.
+- Durabilidade.
+- Empurrão usando V.
+- Efeitos de impacto.
+
+## 7.9. Gore
+
+Opção de violência configurável.
+
+Quando ativada:
+
+- Sangue procedural.
+- Partículas.
+- Decals.
+- Desmembramento.
+- Ferimentos por região.
+- Cadáveres persistentes.
+- Órgãos low poly.
+- Poças.
+- Respingos na câmera.
+- Sons de impacto e ossos quebrando.
+
+Quando desativada, utilizar efeitos visuais reduzidos e não apresentar desmembramentos.
+
+## 7.10. BODYCAM
+
+Implemente shaders personalizados com:
+
+- Fisheye.
+- Aberração cromática.
+- Grão.
+- Ruído.
+- Scanlines.
+- Vinheta.
+- Compressão digital.
+- Glitches.
+- Ghosting.
+- Exposição automática.
+- Bloom.
+- Head bob.
+- Tremor de dano.
+
+Overlay:
+
+- REC vermelho piscando.
+- Timestamp.
+- BODYCAM 01.
+- Bateria.
+- ID da câmera.
+
+Visão noturna infravermelha opcional com bateria limitada.
+
+Todos os efeitos devem ser configuráveis.
+
+## 7.11. Áudio procedural
+
+Utilize Web Audio API para criar:
+
+- Passos.
+- Tiros.
+- Gemidos.
+- Gritos.
+- Respiração.
+- Batimentos cardíacos.
+- Marteladas.
+- Quebra de madeira.
+- Sons de ambiente.
+- Chuva.
+- Vento.
+- Grilos.
+- Corujas.
+- Música tensa.
+- Sons de armas.
+- Sons de impactos.
+- Sons de morte.
+
+Utilize áudio espacial quando possível.
+
+## 7.12. Multiplayer
+
+Implemente servidor Node.js com Express e Socket.IO.
+
+Funcionalidades:
+
+- Criar sala.
+- Código único de 4 a 6 caracteres.
+- Entrar por código.
+- Senha opcional.
+- Lobby.
+- Host.
+- Lista de jogadores.
+- Status de pronto.
+- Chat.
+- Dificuldade.
+- Fogo amigo.
+- Configuração de gore.
+- Até oito jogadores, com suporte inicial validado para quatro.
+
+Sincronize:
+
+- Movimentação.
+- Jogadores.
+- Zumbis.
+- Loot.
+- Tiros.
+- Dano.
+- Barricadas.
+- Portas.
+- Ondas.
+- Tempo.
+- Morte.
+- Ressurreição.
+
+Utilize autoridade do servidor para estados importantes da partida.
+
+Inclua reconexão e tratamento de desconexões.
+
+O modo solo deve funcionar sem servidor.
+
+## 7.13. Interface
+
+Crie:
+
+- Menu principal.
+- Jogar solo.
+- Criar sala.
+- Entrar em sala.
+- Lobby.
+- Inventário.
+- HUD.
+- Menu de pausa.
+- Configurações.
+- Placar.
+- Game Over.
+- Vitória.
+- Tela de carregamento.
+
+A interface deve seguir o estilo de terror retrô/PS2.
+
+Idioma principal: português brasileiro.
+
+## 7.14. Progressão e extras
+
+- XP.
+- Níveis.
+- Habilidades.
+- Conquistas.
+- Skins.
+- Modos de dificuldade.
+- Modo infinito.
+- Hardcore.
+- Eventos aleatórios.
+- Gerador.
+- Rádio.
+- Lore.
+- Diários.
+- Bilhetes.
+- NPCs.
+- Queda de suprimentos.
+- Lua de sangue.
+- Tempestade.
+- Apagão.
+
+Essas funcionalidades também precisam funcionar e não devem existir apenas como opções decorativas de menu.
+
+---
+
+# 8. CONTROLES
+
+| Tecla | Função |
+|---|---|
+| WASD | Movimentação |
+| Mouse | Olhar |
+| Shift | Correr |
+| Ctrl/C | Agachar |
+| E | Interagir |
+| F | Lanterna |
+| R | Recarregar |
+| 1–6 | Slots |
+| Q | Trocar arma |
+| B | Construir barricada |
+| T | Pular para a noite |
+| Tab | Placar |
+| Enter | Chat |
+| V | Empurrar |
+| Esc | Pausar |
+
+---
+
+# 9. GRÁFICOS E PERFORMANCE
+
+Objetivo de aproximadamente 60 FPS em computadores intermediários, conforme a capacidade do dispositivo.
+
+Implemente:
+
+- InstancedMesh.
+- Object pooling.
+- Frustum culling.
+- LOD.
+- Geometrias compartilhadas.
+- Resolução interna ajustável.
+- Limite de partículas.
+- Limite de cadáveres.
+- Atualização inteligente da IA.
+- Presets baixo, médio e alto.
+
+Não comprometa a jogabilidade para adicionar efeitos visuais excessivos.
+
+Centralize os valores ajustáveis em CONFIG.
+
+Exemplo:
+
+```javascript
+export const CONFIG = {
+    DAY_DURATION: 300,
+    NIGHT_DURATION: 600,
+
+    PLAYER_HEALTH: 100,
+    PLAYER_SPEED: 4.5,
+
+    HORDE_TRIGGER_DISTANCE: 12,
+    HORDE_SIZE: 30,
+
+    MAX_ACTIVE_ZOMBIES: 70,
+    MAX_CORPSES: 25,
+
+    MAX_BLOOD_DECALS: 100,
+
+    DEFAULT_GORE: true,
+    DEFAULT_BODYCAM: true,
+
+    TARGET_FPS: 60
+};
+```
+
+---
+
+# 10. CRITÉRIO DE QUALIDADE: NÃO ENTREGAR UM JOGO RUIM
+
+Antes de encerrar, faça uma revisão crítica do próprio trabalho.
+
+Pergunte a si mesmo:
+
+- O jogo realmente é divertido?
+- A movimentação está boa?
+- A floresta parece uma floresta?
+- A cabana parece uma cabana?
+- A ambientação noturna transmite medo?
+- Os zumbis parecem inimigos diferentes?
+- A IA faz mais do que seguir o jogador?
+- As armas têm impacto?
+- As barricadas são úteis?
+- O inventário é funcional?
+- O HUD está organizado?
+- O BODYCAM é perceptível?
+- O multiplayer compartilha o mundo corretamente?
+- Existem erros que poderiam ter sido evitados?
+- O desempenho está aceitável?
+
+Quando a resposta for negativa, melhore o sistema correspondente antes de finalizar.
+
+Não tenha medo de reestruturar partes do código quando uma arquitetura melhor for necessária.
+
+**Priorize um jogo realmente jogável, bem integrado e visualmente convincente, não apenas uma grande quantidade de funcionalidades superficiais.**
+
+Caso algum recurso avançado não seja viável na arquitetura escolhida, implemente uma alternativa simplificada que funcione de verdade e documente a limitação.
+
+---
+
+# 11. ENTREGA FINAL OBRIGATÓRIA
+
+Ao terminar todo o desenvolvimento, entregue:
+
+1. Projeto completo com todos os arquivos.
+2. Código integral do cliente.
+3. Código integral do servidor.
+4. package.json.
+5. Dependências e instruções de instalação.
+6. README.md completo.
+7. Instruções de execução.
+8. Lista de controles.
+9. Explicação das configurações CONFIG.
+10. Relatório de testes.
+11. Lista de erros encontrados e corrigidos.
+12. Limitações que ainda existirem.
+13. Instruções para jogar sozinho.
+14. Instruções para criar uma sala multiplayer.
+15. Forma de conectar dois ou mais jogadores.
+
+Sempre que o ambiente permitir criar arquivos, **grave o projeto diretamente na estrutura de arquivos**, em vez de despejar milhares de linhas de código somente no chat.
+
+Se possível, gere também um arquivo ZIP contendo o projeto completo.
+
+Não deixe arquivos faltando e não use reticências para substituir trechos de código.
+
+Se houver limites de saída no chat, não interrompa o desenvolvimento nem peça que eu autorize a próxima parte. Continue utilizando os arquivos do projeto e os recursos disponíveis para entregar a versão completa.
+
+## 12. INSTRUÇÃO FINAL — EXECUTE TUDO
+
+Comece imediatamente.
+
+Não faça perguntas desnecessárias.
+
+Não peça minha autorização para continuar.
+
+Não apresente somente um planejamento.
+
+Não entregue somente uma demonstração inicial.
+
+Não pare após implementar uma parte do projeto.
+
+**CRIE O JOGO INTEIRO, INTEGRE TODOS OS SISTEMAS, EXECUTE, TESTE, ENCONTRE ERROS, CORRIJA, APRIMORE E ENTREGUE A VERSÃO FINAL COMPLETA.**
+
+Quero que você trabalhe como uma equipe profissional responsável por desenvolver e entregar um produto final, e não como alguém que apenas escreve exemplos de código.
+
+O resultado esperado é um jogo 3D de sobrevivência zumbi completo, jogável, com BODYCAM estilo PS2, IA avançada, gore opcional, exploração, combate, construção, ondas de zumbis e multiplayer cooperativo online.
+
+**Só finalize quando tiver feito tudo o que for tecnicamente possível no ambiente disponível e tiver verificado o resultado.**
