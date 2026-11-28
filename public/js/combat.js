@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG, t } from './config.js?v=0.3.0';
 import { clamp } from './utils.js?v=0.3.0';
 import { ITEMS, createItemMesh3D } from './items.js?v=0.3.0';
+import { RagdollSystem } from './ragdoll.js?v=0.6.0';
 
 const FIREARM_ANIM_MAP = {
   pistol_9mm: { fire: 'pistol_fire', reload: 'pistol_reload' },
@@ -21,6 +22,7 @@ export class CombatSystem {
     this.collision = collision;
     this.textures = textures;
     this.settings = settings;
+    this.ragdoll = new RagdollSystem(collision);
 
     this.fxGroup = new THREE.Group();
     this.scene.add(this.fxGroup);
@@ -34,6 +36,7 @@ export class CombatSystem {
     this.tracers = [];
     this.shells = [];
     this.bloodDecals = [];
+    this.bleedingWounds = [];
     this.corpses = [];
     this.placedTraps = [];
     this.trapInteractables = [];
@@ -66,10 +69,14 @@ export class CombatSystem {
     this.onNotify = null;
     this.onHitmarker = null;
     this.onInventoryChanged = null;
+    this.onSound = null;
+    this.onBloodSplash = null;
 
     // Materiais compartilhados de sangue, faiscas, cinzas e capsulas
     this.sharedMats = {
       blood: new THREE.MeshBasicMaterial({ color: 0x8f1111 }),
+      wound: new THREE.MeshStandardMaterial({ color: 0x480604, roughness: 0.48, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 }),
+      freshBlood: new THREE.MeshStandardMaterial({ color: 0x8c130d, roughness: 0.38, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 }),
       bloodDecal: new THREE.MeshStandardMaterial({
         color: 0x5c0909,
         roughness: 0.55,
@@ -163,6 +170,7 @@ export class CombatSystem {
       return true;
     }
 
+    if (this.onSound) this.onSound('reload');
     this.reloadTimer = def.reloadTime || 1.6;
     this.reloadingSlotRef = slot;
     const animCfg = FIREARM_ANIM_MAP[slot.itemId];
@@ -202,6 +210,7 @@ export class CombatSystem {
     if (!def) return;
 
     if (slot.loadedAmmo <= 0) {
+      if (!fromAutoHold && this.onSound) this.onSound('dry');
       this.fireCooldown = 0.28;
       if (!fromAutoHold) {
         if (this.countReserveAmmo(def.ammoType) > 0) {
@@ -214,6 +223,7 @@ export class CombatSystem {
     }
 
     slot.loadedAmmo--;
+    if (this.onSound) this.onSound(slot.itemId === 'shotgun_12g' ? 'shotgun' : slot.itemId.includes('rifle') ? 'rifle' : 'gunshot');
     this.fireCooldown = def.fireRate || 0.25;
 
     // Anima disparo + clarao + ejecao de capsula + ruido para IA
@@ -275,6 +285,7 @@ export class CombatSystem {
         hitZombieIds.add(zId);
 
         const zone = zh.object.userData.hitZone || 'body';
+        this.addImpactWound(zh, slot.itemId === 'shotgun_12g' ? 'heavy' : 'bullet');
         const res = this.zombieManager.damageZombie(zId, def.damage, {
           hitZone: zone,
           hitPoint: zh.point,
@@ -287,7 +298,7 @@ export class CombatSystem {
           hitAnyZombie = true;
           if (res.killed) killedAny = true;
           if (res.isHeadshot) headshotAny = true;
-          this.spawnHitImpactFX(zh.point, true, res.isHeadshot);
+          this.spawnHitImpactFX(zh.point, true, res.isHeadshot, rayDir);
           tracerEnd = zh.point;
           pierced++;
           if (pierced >= pierceMax) break;
@@ -336,6 +347,7 @@ export class CombatSystem {
     }
 
     this.player.triggerSwing();
+    if (this.onSound) this.onSound('melee');
     this.zombieManager.notifyNoise(this.player.position, 7.5, 'melee');
 
     const camOrigin = new THREE.Vector3();
@@ -365,8 +377,10 @@ export class CombatSystem {
       hitSet.add(zId);
 
       const zone = zh.object.userData.hitZone || 'body';
+      this.addImpactWound(zh, slot && (slot.itemId === 'fire_axe' || slot.itemId === 'combat_knife') ? 'cut' : 'blunt');
       const res = this.zombieManager.damageZombie(zId, damage, {
         hitZone: zone,
+        canSever: !!(slot && slot.itemId === 'fire_axe'),
         hitPoint: zh.point,
         knockDir: new THREE.Vector3(lookDir.x, 0, lookDir.z).normalize(),
         knockForce: slot && slot.itemId === 'fire_axe' ? 0.85 : 0.55,
@@ -376,7 +390,7 @@ export class CombatSystem {
         hitAny = true;
         if (res.killed) killedAny = true;
         if (res.isHeadshot) headshotAny = true;
-        this.spawnHitImpactFX(zh.point, true, res.isHeadshot);
+        this.spawnHitImpactFX(zh.point, true, res.isHeadshot, lookDir);
       }
       break;
     }
@@ -395,7 +409,8 @@ export class CombatSystem {
           const dot = (dx / Math.max(0.01, dist)) * lookDir.x + (dz / Math.max(0.01, dist)) * lookDir.z;
           if (dot > 0.42) {
             hitSet.add(z.id);
-            const hitPt = z.position.clone().add(new THREE.Vector3(0, 1.05, 0));
+            const hit = this.woundNearestPart(z, camOrigin, ['body'], 'cut');
+            const hitPt = hit.hitPoint;
             const res = this.zombieManager.damageZombie(z.id, damage * 0.9, {
               hitZone: 'body',
               hitPoint: hitPt,
@@ -566,114 +581,239 @@ export class CombatSystem {
     this.tracers.push({ line, mat, life: 0.055 });
   }
 
-  spawnHitImpactFX(point, isFlesh, isCritical = false) {
-    const goreEnabled = this.settings.gore !== false;
-    const count = isFlesh ? (isCritical ? 12 : 7) : 5;
-    const mat = isFlesh
-      ? goreEnabled
-        ? this.sharedMats.blood
-        : this.sharedMats.dust
-      : this.sharedMats.spark;
-
-    for (let i = 0; i < count; i++) {
-      const sz = isFlesh && isCritical && goreEnabled ? 0.055 : 0.034;
-      const pMesh = new THREE.Mesh(new THREE.BoxGeometry(sz, sz, sz), mat);
-      pMesh.position.copy(point);
-      this.fxGroup.add(pMesh);
-      this.particles.push({
-        mesh: pMesh,
-        vel: new THREE.Vector3(
-          (Math.random() - 0.5) * 4.2,
-          1.2 + Math.random() * 2.8,
-          (Math.random() - 0.5) * 4.2
-        ),
-        life: 0.42 + Math.random() * 0.25
-      });
+  // Poligonos irregulares mantem a estetica low-poly, sem depender de texturas externas.
+  makeBloodShape(radius, points = 9) {
+    const shape = new THREE.Shape();
+    for (let i = 0; i < points; i++) {
+      const angle = i / points * Math.PI * 2;
+      const r = radius * (0.65 + Math.random() * 0.5);
+      const x = Math.cos(angle) * r, y = Math.sin(angle) * r;
+      if (i === 0) shape.moveTo(x, y); else shape.lineTo(x, y);
     }
+    shape.closePath();
+    return new THREE.ShapeGeometry(shape);
+  }
 
-    if (isFlesh && goreEnabled) {
-      this.spawnBloodDecal(point.x, point.z, point.y, isCritical ? 0.62 : 0.38);
+  disposeWound(wound) {
+    if (wound.parent) wound.parent.remove(wound);
+    wound.traverse(obj => { if (obj.geometry) obj.geometry.dispose(); });
+    this.bleedingWounds = this.bleedingWounds.filter(entry => entry.wound !== wound);
+  }
+
+  // A ferida e filha da malha atingida: acompanha membros animados e cadaver.
+  addImpactWound(hit, kind = 'bullet') {
+    if (this.settings.gore === false || !hit.face) return null;
+    const surface = hit.object;
+    surface.updateWorldMatrix(true, false);
+    const localPoint = surface.worldToLocal(hit.point.clone());
+    const normal = hit.face.normal.clone().normalize();
+    const wound = new THREE.Group();
+    wound.position.copy(localPoint).addScaledVector(normal, 0.004);
+    wound.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+    wound.userData.impactWound = true;
+    wound.userData.hitZone = surface.userData.hitZone || 'body';
+    const size = kind === 'heavy' ? 0.068 : kind === 'cut' ? 0.055 : 0.045;
+    const stain = new THREE.Mesh(this.makeBloodShape(size), this.sharedMats.freshBlood);
+    const core = new THREE.Mesh(this.makeBloodShape(size * 0.55, 7), this.sharedMats.wound);
+    core.position.z = 0.001;
+    if (kind === 'cut') { stain.scale.set(1.5, 0.62, 1); core.scale.set(1.65, 0.4, 1); stain.rotation.z = core.rotation.z = 0.55; }
+    wound.add(stain, core);
+    // Filetes seguem a superficie, sem desmembrar partes nao atingidas.
+    const streak = new THREE.Mesh(this.makeBloodShape(size * 0.3, 6), this.sharedMats.freshBlood);
+    streak.position.set(size * 0.12, -size * 0.65, 0.0015);
+    streak.scale.set(0.55, 2.1, 1);
+    wound.add(streak);
+    surface.add(wound);
+    const wounds = surface.children.filter(child => child.userData.impactWound);
+    if (wounds.length > 6) this.disposeWound(wounds[0]);
+    if (this.bleedingWounds.length >= CONFIG.MAX_BLEEDING_WOUNDS) this.bleedingWounds.shift();
+    this.bleedingWounds.push({ wound, remaining: kind === 'heavy' ? 4 : 2.8, timer: 0.25 + Math.random() * 0.3 });
+    return wound;
+  }
+
+  // Encontra a superficie atingida em armadilhas e golpes em arco, nao no centro invisivel do corpo.
+  woundNearestPart(zombie, source, zones, kind = 'blunt') {
+    const candidates = zombie.rig.hitboxes.filter(mesh => zones.includes(mesh.userData.hitZone));
+    if (!candidates.length) return { hitZone: 'body', hitPoint: source.clone() };
+    let nearest = null, distance = Infinity;
+    for (const mesh of candidates) {
+      const center = mesh.getWorldPosition(new THREE.Vector3());
+      const d = center.distanceToSquared(source);
+      if (d < distance) { distance = d; nearest = { mesh, center }; }
+    }
+    const origin = nearest.center.clone().add(new THREE.Vector3(0, 0, 1));
+    const ray = new THREE.Raycaster(origin, new THREE.Vector3(0, 0, -1), 0, 2);
+    const hit = ray.intersectObject(nearest.mesh, false)[0];
+    if (hit) this.addImpactWound(hit, kind);
+    return { hitZone: nearest.mesh.userData.hitZone, hitPoint: hit ? hit.point : nearest.center };
+  }
+
+  spawnBloodDrop(point) {
+    if (this.settings.gore === false || this.particles.length >= CONFIG.MAX_GORE_PARTICLES) return;
+    const mesh = new THREE.Mesh(new THREE.TetrahedronGeometry(0.018), this.sharedMats.blood);
+    mesh.position.copy(point);
+    this.fxGroup.add(mesh);
+    this.particles.push({ mesh, vel: new THREE.Vector3((Math.random() - 0.5) * 0.15, -0.25, (Math.random() - 0.5) * 0.15),
+      life: 1.2, leavesBlood: true });
+  }
+
+  updateBleedingWounds(dt) {
+    for (let i = this.bleedingWounds.length - 1; i >= 0; i--) {
+      const entry = this.bleedingWounds[i];
+      entry.remaining -= dt;
+      entry.timer -= dt;
+      if (!entry.wound.parent || entry.remaining <= 0) { this.bleedingWounds.splice(i, 1); continue; }
+      if (entry.timer <= 0 && this.settings.gore !== false) {
+        entry.timer = 0.45 + Math.random() * 0.35;
+        const worldPoint = new THREE.Vector3();
+        entry.wound.getWorldPosition(worldPoint);
+        this.spawnBloodDrop(worldPoint);
+      }
     }
   }
 
-  spawnBloodDecal(x, z, refY, radius = 0.42) {
-    if (this.settings.gore === false) return;
+  spawnHitImpactFX(point, isFlesh, isCritical = false, direction = null) {
+    const goreEnabled = this.settings.gore !== false;
+    if (this.onSound) this.onSound(isFlesh ? 'flesh' : 'impact', point);
+    if (isFlesh && goreEnabled && this.onBloodSplash && this.camera.getWorldPosition(new THREE.Vector3()).distanceTo(point) < 2.2) this.onBloodSplash();
+    const count = isFlesh ? (isCritical ? 14 : 9) : 5;
+    const mat = isFlesh ? (goreEnabled ? this.sharedMats.blood : this.sharedMats.dust) : this.sharedMats.spark;
+    for (let i = 0; i < count && this.particles.length < CONFIG.MAX_GORE_PARTICLES; i++) {
+      const sz = isFlesh && goreEnabled ? 0.012 + Math.random() * 0.025 : 0.025;
+      const pMesh = new THREE.Mesh(new THREE.TetrahedronGeometry(sz), mat);
+      pMesh.position.copy(point);
+      this.fxGroup.add(pMesh);
+      const vel = new THREE.Vector3((Math.random() - 0.5) * 1.7, Math.random() * 1.5, (Math.random() - 0.5) * 1.7);
+      if (direction) vel.addScaledVector(direction, 0.7 + Math.random() * 1.2);
+      this.particles.push({ mesh: pMesh, vel, life: 0.7 + Math.random() * 0.4,
+        leavesBlood: isFlesh && goreEnabled && i < 3 });
+    }
+  }
+
+  spawnBloodDecal(x, z, refY, radius = 0.42, grows = false) {
+    if (this.settings.gore === false) return null;
     const groundY = this.collision.getSupportHeight(x, z, refY);
-    const decal = new THREE.Mesh(
-      new THREE.CircleGeometry(radius * (0.8 + Math.random() * 0.45), 7),
-      this.sharedMats.bloodDecal
-    );
+    const decal = new THREE.Mesh(this.makeBloodShape(radius * (0.8 + Math.random() * 0.45), 12), this.sharedMats.bloodDecal);
     decal.rotation.x = -Math.PI * 0.5;
     decal.rotation.z = Math.random() * Math.PI * 2;
     decal.position.set(x, groundY + 0.012, z);
+    decal.userData.grow = grows ? 2 : 0;
+    if (grows) decal.scale.setScalar(0.25);
     this.fxGroup.add(decal);
     this.bloodDecals.push(decal);
-
     while (this.bloodDecals.length > CONFIG.MAX_BLOOD_DECALS) {
       const oldest = this.bloodDecals.shift();
       this.fxGroup.remove(oldest);
+      oldest.geometry.dispose();
     }
+    return decal;
   }
 
   handleZombieKilled(zombie, deathInfo) {
-    const goreEnabled = this.settings.gore !== false;
-    const pos = zombie.position.clone();
-    const groundY = this.collision.getSupportHeight(pos.x, pos.z, pos.y);
-
-    if (goreEnabled) {
-      this.spawnBloodDecal(pos.x, pos.z, pos.y, deathInfo.isHeadshot ? 0.78 : 0.52);
+    // Reaproveita o mesmo rig e as mesmas feridas; nenhum membro desaparece ao morrer.
+    const rig = zombie.rig;
+    const root = rig.root;
+    this.fxGroup.add(root);
+    const forward = new THREE.Vector3(Math.sin(zombie.yaw), 0, Math.cos(zombie.yaw));
+    const impulse = deathInfo.knockDir || forward;
+    const fallSign = impulse.dot(forward) >= 0 ? 1 : -1;
+    const pivots = [rig.leftArmPivot, rig.rightArmPivot, rig.leftLegPivot, rig.rightLegPivot, rig.headPivot, ...rig.elbows, ...rig.knees];
+    const initial = pivots.map(p => p.rotation.clone());
+    const corpse = {
+      root, rig, pivots, initial, elapsed: 0, fallSign,
+      startX: rig.bodyRig.rotation.x, startZ: rig.bodyRig.rotation.z,
+      startY: rig.bodyRig.position.y,
+      velocity: impulse.clone().multiplyScalar(Math.min(1.6, (deathInfo.knockForce || 0.45) * 1.5)),
+      crawler: zombie.classKey === 'CRAWLER', radius: zombie.cfg.radius,
+      bleedOnDeath: this.settings.gore !== false, poolCreated: false, detached: null,
+      height: zombie.cfg.height
+    };
+    this.corpses.push(corpse);
+    if (this.ragdoll.active.length >= CONFIG.MAX_PHYSICS_CORPSES) {
+      const oldest = this.ragdoll.active[0];
+      this.ragdoll.remove(oldest);
+      oldest.corpse.physics = null; // Mantem a ultima pose para limitar o custo.
     }
+    corpse.physics = this.ragdoll.create(corpse, zombie, corpse.velocity);
+    if (this.settings.gore !== false && deathInfo.canSever) this.severOnImpact(corpse, deathInfo);
+    while (this.corpses.length > CONFIG.MAX_CORPSES) this.removeCorpse(this.corpses.shift());
+  }
 
-    // Cria cadaver low-poly no chao respeitando limite MAX_CORPSES (25)
-    const corpseGroup = new THREE.Group();
-    const torsoMat = new THREE.MeshStandardMaterial({
-      map: this.textures.fabricDirty,
-      color: zombie.cfg.shirtColor,
-      roughness: 0.92,
-      flatShading: true
-    });
-    const skinMat = new THREE.MeshStandardMaterial({
-      color: zombie.cfg.skinColor,
-      roughness: 0.9,
-      flatShading: true
-    });
+  // Somente machadada letal na regiao atingida; nunca separa membros aleatorios.
+  severOnImpact(corpse, deathInfo) {
+    const part = { head: corpse.rig.headPivot, leftArm: corpse.rig.leftArmPivot,
+      rightArm: corpse.rig.rightArmPivot, leftLeg: corpse.rig.leftLegPivot, rightLeg: corpse.rig.rightLegPivot }[deathInfo.hitZone];
+    if (!part || !part.parent || (corpse.crawler && deathInfo.hitZone.endsWith('Leg'))) return;
+    const parent = part.parent;
+    const saved = { position: part.position.clone(), scale: part.scale.clone(), rotation: part.rotation.clone() };
+    const stump = new THREE.Mesh(new THREE.SphereGeometry(deathInfo.hitZone === 'head' ? 0.075 : 0.06, 7, 5).scale(1, 0.35, 1), this.sharedMats.wound);
+    stump.position.copy(saved.position); parent.add(stump);
+    const dir = deathInfo.knockDir || new THREE.Vector3(0, 0, 1);
+    this.ragdoll.breakJoint(corpse.physics, part, dir);
+    corpse.detached = { part, parent, saved, stump, bleedTime: 3, dripTimer: 0 };
+    if (this.onSound) this.onSound('bone', part.getWorldPosition(new THREE.Vector3()));
+  }
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.20, 0.62), torsoMat);
-    body.position.set(0, 0.10, 0);
-    const legs = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.72), torsoMat);
-    legs.position.set(0, 0.08, -0.64);
-    corpseGroup.add(body, legs);
+  restoreDetached(corpse) {
+    const d = corpse.detached; if (!d) return;
+    if (corpse.physics) this.ragdoll.restoreJoint(corpse.physics, d.part);
+    else { d.part.position.copy(d.saved.position); d.part.scale.copy(d.saved.scale); d.part.rotation.copy(d.saved.rotation); }
+    d.parent.remove(d.stump); d.stump.geometry.dispose(); corpse.detached = null;
+  }
 
-    // Se NAO foi headshot com gore ligado, mantem a cabeca; se foi headshot com gore ligado, estoura a cabeca!
-    if (!(deathInfo.isHeadshot && goreEnabled)) {
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.24), skinMat);
-      head.position.set(0, 0.11, 0.44);
-      corpseGroup.add(head);
-    } else {
-      const neckStump = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 0.08, 6), this.sharedMats.blood);
-      neckStump.rotation.x = Math.PI * 0.5;
-      neckStump.position.set(0, 0.11, 0.34);
-      corpseGroup.add(neckStump);
-    }
+  removeCorpse(corpse) {
+    if (corpse.detached) this.restoreDetached(corpse);
+    this.ragdoll.remove(corpse.physics);
+    corpse.physics = null;
+    this.fxGroup.remove(corpse.root);
+    const wounds = [];
+    corpse.root.traverse(obj => { if (obj.userData.impactWound) wounds.push(obj); });
+    for (const wound of wounds) this.disposeWound(wound);
+    corpse.root.traverse(obj => { if (obj.geometry) obj.geometry.dispose(); });
+    if (corpse.rig.stalkerMaterials) corpse.rig.stalkerMaterials.forEach(mat => mat.dispose());
+  }
 
-    corpseGroup.scale.setScalar(zombie.cfg.scale || 1.0);
-    corpseGroup.position.set(pos.x, groundY, pos.z);
-    corpseGroup.rotation.y = zombie.yaw;
-    this.fxGroup.add(corpseGroup);
-    this.corpses.push(corpseGroup);
-
-    while (this.corpses.length > CONFIG.MAX_CORPSES) {
-      const oldest = this.corpses.shift();
-      this.fxGroup.remove(oldest);
+  updateCorpses(dt) {
+    this.ragdoll.step(dt);
+    for (const corpse of this.corpses) {
+      corpse.elapsed += dt;
+      const d = corpse.detached;
+      if (d && d.bleedTime > 0 && this.settings.gore !== false) {
+        d.bleedTime -= dt; d.dripTimer -= dt;
+        if (d.dripTimer <= 0) {
+          d.dripTimer = 0.3 + Math.random() * 0.25;
+          this.spawnBloodDrop(d.stump.getWorldPosition(new THREE.Vector3()));
+        }
+      }
+      if (!corpse.poolCreated && corpse.elapsed >= 0.8) {
+        corpse.poolCreated = true;
+        if (corpse.bleedOnDeath && this.settings.gore !== false) {
+          const pos = corpse.rig.torsoPivot.getWorldPosition(new THREE.Vector3());
+          this.spawnBloodDecal(pos.x, pos.z, pos.y, 0.34, true);
+        }
+      }
     }
   }
 
   syncGoreSetting() {
-    if (this.settings.gore === false) {
-      for (const d of this.bloodDecals) {
-        this.fxGroup.remove(d);
+    if (this.settings.gore === false) for (const corpse of this.corpses) this.restoreDetached(corpse);
+    const roots = [...this.zombieManager.zombies.map(z => z.rig.root), ...this.corpses.map(c => c.root)];
+    for (const root of roots) root.traverse(obj => { if (obj.userData.goreDecoration) obj.visible = this.settings.gore !== false; });
+    if (this.settings.gore !== false) return;
+    for (const d of this.bloodDecals) { this.fxGroup.remove(d); d.geometry.dispose(); }
+    this.bloodDecals = [];
+    for (const root of roots) {
+      const wounds = [];
+      root.traverse(obj => { if (obj.userData.impactWound) wounds.push(obj); });
+      for (const wound of wounds) this.disposeWound(wound);
+    }
+    this.bleedingWounds = [];
+    for (const corpse of this.corpses) corpse.bleedOnDeath = false;
+    for (const particle of this.particles) {
+      if (particle.mesh.material === this.sharedMats.blood) {
+        particle.mesh.material = this.sharedMats.dust;
+        particle.leavesBlood = false;
       }
-      this.bloodDecals = [];
     }
   }
 
@@ -691,15 +831,18 @@ export class CombatSystem {
           if (trap.type === 'bear_trap') {
             this.setBearTrapArmed(trap, false);
             this.spawnHitImpactFX(trap.position.clone().add(new THREE.Vector3(0, 0.35, 0)), true, true);
-            this.zombieManager.trapZombie(z, 4.5, 115);
+            const injury = this.woundNearestPart(z, trap.position, ['leftLeg', 'rightLeg'], 'heavy');
+            this.zombieManager.trapZombie(z, 4.5, 115, injury);
             this.zombieManager.notifyNoise(trap.position, 14.0, 'trap_snap');
             break;
           } else if (trap.type === 'spike_trap' && trap.hitCooldown <= 0) {
             trap.hitCooldown = 0.75;
             trap.durability--;
             this.spawnHitImpactFX(trap.position.clone().add(new THREE.Vector3(0, 0.3, 0)), true, false);
+            const injury = this.woundNearestPart(z, trap.position, ['leftLeg', 'rightLeg'], 'heavy');
             this.zombieManager.damageZombie(z.id, 52, {
-              hitZone: 'body',
+              hitZone: injury.hitZone,
+              hitPoint: injury.hitPoint,
               staggerSec: 0.45
             });
             if (trap.durability <= 0) {
@@ -740,6 +883,7 @@ export class CombatSystem {
       if (tr.life <= 0) {
         this.fxGroup.remove(tr.line);
         tr.line.geometry.dispose();
+        tr.mat.dispose();
         this.tracers.splice(i, 1);
       }
     }
@@ -760,7 +904,16 @@ export class CombatSystem {
       }
       if (s.life <= 0) {
         this.fxGroup.remove(s.mesh);
+        s.mesh.geometry.dispose();
         this.shells.splice(i, 1);
+      }
+    }
+
+    this.updateBleedingWounds(dt);
+    for (const decal of this.bloodDecals) {
+      if (decal.userData.grow > 0) {
+        decal.userData.grow = Math.max(0, decal.userData.grow - dt);
+        decal.scale.setScalar(1 - 0.75 * decal.userData.grow / 2);
       }
     }
 
@@ -769,27 +922,40 @@ export class CombatSystem {
       p.life -= dt;
       p.vel.y -= 9.8 * dt;
       p.mesh.position.addScaledVector(p.vel, dt);
+      const ground = this.collision.getSupportHeight(p.mesh.position.x, p.mesh.position.z, p.mesh.position.y);
+      if (p.mesh.position.y <= ground + 0.015) {
+        if (p.leavesBlood && this.settings.gore !== false) this.spawnBloodDecal(p.mesh.position.x, p.mesh.position.z, ground, 0.07);
+        p.life = 0;
+      }
       if (p.life <= 0) {
         this.fxGroup.remove(p.mesh);
+        p.mesh.geometry.dispose();
         this.particles.splice(i, 1);
       }
     }
 
+    this.updateCorpses(dt);
     this.updateTraps(dt);
   }
 
   clearAll() {
-    for (const tr of this.tracers) this.fxGroup.remove(tr.line);
-    for (const s of this.shells) this.fxGroup.remove(s.mesh);
-    for (const p of this.particles) this.fxGroup.remove(p.mesh);
-    for (const d of this.bloodDecals) this.fxGroup.remove(d);
-    for (const c of this.corpses) this.fxGroup.remove(c);
+    for (const z of this.zombieManager.zombies) {
+      const wounds = [];
+      z.rig.root.traverse(obj => { if (obj.userData.impactWound) wounds.push(obj); });
+      for (const wound of wounds) this.disposeWound(wound);
+    }
+    for (const tr of this.tracers) { this.fxGroup.remove(tr.line); tr.line.geometry.dispose(); tr.mat.dispose(); }
+    for (const s of this.shells) { this.fxGroup.remove(s.mesh); s.mesh.geometry.dispose(); }
+    for (const p of this.particles) { this.fxGroup.remove(p.mesh); p.mesh.geometry.dispose(); }
+    for (const d of this.bloodDecals) { this.fxGroup.remove(d); d.geometry.dispose(); }
+    for (const c of this.corpses) this.removeCorpse(c);
     for (const trap of this.placedTraps) this.fxGroup.remove(trap.mesh);
 
     this.tracers = [];
     this.shells = [];
     this.particles = [];
     this.bloodDecals = [];
+    this.bleedingWounds = [];
     this.corpses = [];
     this.placedTraps = [];
     this.trapInteractables = [];

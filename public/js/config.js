@@ -49,7 +49,10 @@ export const CONFIG = {
   ZOMBIE_UPDATE_DISTANCE: 40,
 
   MAX_CORPSES: 25,
+  MAX_PHYSICS_CORPSES: 8,
   MAX_BLOOD_DECALS: 100,
+  MAX_GORE_PARTICLES: 180,
+  MAX_BLEEDING_WOUNDS: 48,
 
   DEFAULT_GORE: true,
   DEFAULT_BODYCAM: true,
@@ -99,6 +102,7 @@ export const DEFAULT_SETTINGS = {
   mouseSensitivity: 1.0,
   fov: 74,
   headBob: true,
+  bodycam: CONFIG.DEFAULT_BODYCAM,
   gore: CONFIG.DEFAULT_GORE,
   goreWarningAccepted: false,
   language: 'pt-BR',
@@ -129,9 +133,9 @@ export function saveSettings(settings) {
 export const I18N = {
   'pt-BR': {
     title: 'NOITE NA MATA // BODYCAM PS2',
-    subtitle: 'ETAPA 3 — ZUMBIS, IA, COMBATE & HORDAS',
+    subtitle: 'ETAPA 5 — COOPERATIVO & SOBREVIVÊNCIA',
     playSolo: 'JOGAR SOLO',
-    multiplayerBtn: 'MULTIPLAYER (STATUS)',
+    multiplayerBtn: 'MULTIPLAYER COOPERATIVO',
     settingsBtn: 'CONFIGURAÇÕES',
     controlsBtn: 'CONTROLES',
     creditsBtn: 'CRÉDITOS',
@@ -259,9 +263,9 @@ export const I18N = {
   },
   en: {
     title: 'WOODS NIGHT // BODYCAM PS2',
-    subtitle: 'STAGE 3 — ZOMBIES, AI, COMBAT & HORDES',
+    subtitle: 'STAGE 5 — CO-OP & SURVIVAL',
     playSolo: 'PLAY SOLO',
-    multiplayerBtn: 'MULTIPLAYER (STATUS)',
+    multiplayerBtn: 'CO-OP MULTIPLAYER',
     settingsBtn: 'SETTINGS',
     controlsBtn: 'CONTROLS',
     creditsBtn: 'CREDITS',

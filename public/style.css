@@ -972,3 +972,15 @@ body {
   color: #ff7f75 !important;
 }
 
+
+body.bodycam-off #ps2-scanline-overlay,
+body.bodycam-off #vignette-overlay { display: none; }
+
+#mp-players { margin: 10px 0; padding-left: 22px; line-height: 1.7; }
+.mp-log { height: 100px; overflow-y: auto; background: #090e0b; border: 1px solid #475147; padding: 8px; font-size: 12px; }
+.mp-chat-row { display: flex; gap: 8px; margin: 8px 0; }
+.mp-chat-row input { flex: 1; min-width: 0; }
+#mp-hud { position: fixed; right: 14px; bottom: 115px; z-index: 6; color: #d8ddd1; font-size: 12px; max-width: 280px; }
+#mp-hud-log { max-height: 100px; overflow: hidden; background: rgba(0,0,0,.5); white-space: pre-wrap; }
+#mp-chat-open { font-size: 10px; padding: 5px 10px; }
+#blood-camera-overlay { position: fixed; inset: 0; z-index: 4; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at 12% 32%, rgba(115,5,4,.65) 0 1.5%, transparent 3.2%), radial-gradient(ellipse at 78% 14%, rgba(110,7,5,.65) 0 2%, transparent 4%), radial-gradient(ellipse at 89% 65%, rgba(105,5,5,.50) 0 1.2%, transparent 3%), radial-gradient(ellipse at 22% 82%, rgba(92,5,4,.58) 0 2%, transparent 5%); }

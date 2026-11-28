@@ -8,8 +8,9 @@
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        "three": "./vendor/three/build/three.module.js",
+        "cannon-es": "./vendor/cannon-es.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
       }
     }
   </script>
@@ -17,6 +18,7 @@
 <body>
   <div id="viewport-wrapper">
     <canvas id="game-canvas"></canvas>
+    <div id="blood-camera-overlay" aria-hidden="true"></div>
     <div id="damage-flash-overlay" aria-hidden="true"></div>
     <div id="ps2-scanline-overlay" aria-hidden="true"></div>
     <div id="vignette-overlay" aria-hidden="true"></div>
@@ -201,13 +203,13 @@
   <!-- MENU PRINCIPAL -->
   <div id="main-menu" class="modal-backdrop">
     <div class="menu-panel">
-      <div class="panel-tag">BUILD 0.3.0 // ETAPA 3 — ZUMBIS, IA, COMBATE &amp; ARMADILHAS</div>
+      <div class="panel-tag">BUILD 0.5.0 // ETAPA 5 — COOPERATIVO</div>
       <h1 id="menu-title">NOITE NA MATA // BODYCAM PS2</h1>
-      <p id="menu-subtitle" class="subtitle">ETAPA 3 — ZUMBIS, IA, COMBATE &amp; ARMADILHAS</p>
+      <p id="menu-subtitle" class="subtitle">ETAPA 5 — COOPERATIVO &amp; SOBREVIVÊNCIA</p>
 
       <div class="btn-stack">
         <button id="btn-play-solo" class="menu-btn primary">JOGAR SOLO</button>
-        <button id="btn-multiplayer-info" class="menu-btn">MULTIPLAYER (STATUS)</button>
+        <button id="btn-multiplayer-info" class="menu-btn">MULTIPLAYER COOPERATIVO</button>
         <button id="btn-open-settings" class="menu-btn">CONFIGURAÇÕES</button>
         <button id="btn-open-controls" class="menu-btn">CONTROLES</button>
         <button id="btn-open-credits" class="menu-btn">CRÉDITOS</button>
@@ -219,6 +221,28 @@
       </div>
     </div>
   </div>
+
+  <div id="multiplayer-modal" class="modal-backdrop hidden">
+    <div class="menu-panel wide">
+      <div class="panel-tag">REDE // COOPERATIVO</div>
+      <h2>SALA MULTIPLAYER</h2>
+      <div class="settings-grid">
+        <label for="mp-name">Nome</label><input id="mp-name" type="text" maxlength="20" value="Sobrevivente" />
+        <label for="mp-code">Código da sala</label><input id="mp-code" type="text" maxlength="6" placeholder="6 caracteres" />
+        <label for="mp-password">Senha (opcional)</label><input id="mp-password" type="password" maxlength="32" />
+      </div>
+      <div class="btn-group"><button id="mp-create" class="menu-btn">CRIAR SALA</button><button id="mp-join" class="menu-btn">ENTRAR POR CÓDIGO</button></div>
+      <p id="mp-status" class="settings-note">Crie uma sala ou entre com o código de um amigo.</p>
+      <div id="mp-lobby" class="hidden">
+        <p id="mp-room-code"></p><ul id="mp-players"></ul>
+        <div class="btn-group"><button id="mp-ready" class="menu-btn">MARCAR PRONTO</button><button id="mp-start" class="menu-btn primary">INICIAR PARTIDA</button><button id="mp-enter" class="menu-btn primary hidden">ENTRAR NO JOGO</button></div>
+        <div id="mp-chat-log" class="mp-log" aria-live="polite"></div>
+        <div class="mp-chat-row"><input id="mp-chat-input" maxlength="200" placeholder="Mensagem para a sala" /><button id="mp-chat-send" class="menu-btn">ENVIAR</button></div>
+      </div>
+      <button id="mp-back" class="menu-btn">SAIR / VOLTAR</button>
+    </div>
+  </div>
+  <div id="mp-hud" class="hidden"><div id="mp-hud-log" aria-live="polite"></div><button id="mp-chat-open" class="menu-btn">CHAT</button></div>
 
   <!-- MENU DE PAUSA -->
   <div id="pause-menu" class="modal-backdrop hidden">
@@ -264,6 +288,12 @@
         <label for="chk-bob">Movimentação Natural Bodycam (Head-Bob)</label>
         <input id="chk-bob" type="checkbox" checked />
 
+        <label for="chk-bodycam">Efeitos de lente BODYCAM</label>
+        <input id="chk-bodycam" type="checkbox" checked />
+
+        <label for="rng-volume">Volume geral (<span id="lbl-volume-val">80</span>%)</label>
+        <input id="rng-volume" type="range" min="0" max="100" step="5" value="80" />
+
         <label for="chk-gore">Sistema de Violência (Gore)</label>
         <input id="chk-gore" type="checkbox" checked />
 
@@ -287,7 +317,7 @@
   <!-- MODAL DE CONTROLES -->
   <div id="controls-modal" class="modal-backdrop hidden">
     <div class="menu-panel wide">
-      <div class="panel-tag">MANUAL DE SOBREVIVÊNCIA — ETAPA 3</div>
+      <div class="panel-tag">MANUAL DE SOBREVIVÊNCIA — ETAPA 5</div>
       <h2>CONTROLES &amp; INTERAÇÕES</h2>
       <div class="controls-table">
         <div><strong>WASD / Shift / Ctrl ou C</strong> — Mover • Correr • Agachar</div>
@@ -346,6 +376,7 @@
     </div>
   </div>
 
+  <script src="/socket.io/socket.io.js"></script>
   <script type="module" src="./js/main.js?v=0.3.0"></script>
 </body>
 </html>

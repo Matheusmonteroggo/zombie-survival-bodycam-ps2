@@ -10,10 +10,15 @@ import { PlayerController } from './player.js?v=0.3.0';
 import { ZombieManager } from './zombies.js?v=0.3.0';
 import { CombatSystem } from './combat.js?v=0.3.0';
 import { UIManager } from './ui.js?v=0.3.0';
+import { GameAudio } from './audio.js?v=0.4.0';
+import { BodycamPostFX } from './postfx.js?v=0.4.0';
+import { NetworkManager } from './network.js?v=0.5.0';
 
 class ZombieSurvivalGame {
   constructor() {
     this.settings = loadSettings();
+    this.audio = new GameAudio(this.settings);
+    this.postfx = null;
     this.canvas = document.getElementById('game-canvas');
 
     this.renderer = new THREE.WebGLRenderer({
@@ -48,9 +53,11 @@ class ZombieSurvivalGame {
     this.itemsLootedCount = 0;
     this.planksBuiltCount = 0;
     this.deathModalScheduled = false;
+    this.bloodCameraTime = 0;
 
     this.ui = new UIManager(this.settings, {
       onStartSolo: () => this.startSoloGame(),
+      onOpenMultiplayer: () => this.network.open(),
       onRetryRun: () => this.startSoloGame(),
       onResume: () => this.resumeGame(),
       onSkipDay: () => this.trySkipDay(),
@@ -68,6 +75,7 @@ class ZombieSurvivalGame {
       onInvDropSlot: (zone, idx) => this.dropInventorySlot(zone, idx, false)
     });
 
+    this.network = new NetworkManager(this);
     this.buildWorldSession();
     this.applyRuntimeSettings();
     this.bindGlobalKeys();
@@ -94,11 +102,14 @@ class ZombieSurvivalGame {
   }
 
   getPreset() {
+    if (this.network?.active) return CONFIG.GRAPHICS_PRESETS.MEDIUM;
     return CONFIG.GRAPHICS_PRESETS[this.settings.preset] || CONFIG.GRAPHICS_PRESETS.MEDIUM;
   }
 
   disposeCurrentSession() {
     if (!this.scene) return;
+    if (this.combat) this.combat.clearAll();
+    if (this.zombies) this.zombies.disposeMaterials();
     this.scene.traverse((obj) => {
       if (obj.geometry) obj.geometry.dispose();
       if (obj.material) {
@@ -136,6 +147,7 @@ class ZombieSurvivalGame {
   }
 
   buildWorldSession() {
+    if (this.postfx) { this.postfx.dispose(); this.postfx = null; }
     this.disposeCurrentSession();
 
     const preset = this.getPreset();
@@ -151,7 +163,7 @@ class ZombieSurvivalGame {
     );
     this.scene.add(this.camera);
 
-    const seedValue = this.settings.seed || `SOLO-${Date.now()}`;
+    const seedValue = this.network?.active ? this.network.room.seed : (this.settings.seed || `SOLO-${Date.now()}`);
     const rng = new SeededRNG(seedValue);
 
     this.collision = new CollisionSystem();
@@ -176,6 +188,7 @@ class ZombieSurvivalGame {
     this.environment.onDawnCallback = (cycleStats) => {
       if (this.state !== 'PLAYING' || this.player.isDead) return;
       this.state = 'DAWN';
+      this.audio.setPlaying(false);
       this.player.enabled = false;
       this.player.inventoryOpen = false;
       this.wasLockedDuringPlay = false;
@@ -232,6 +245,7 @@ class ZombieSurvivalGame {
     );
 
     this.wireStage3Callbacks();
+    this.postfx = new BodycamPostFX(this.renderer, this.scene, this.camera);
 
     this.itemsLootedCount = 0;
     this.planksBuiltCount = 0;
@@ -250,11 +264,13 @@ class ZombieSurvivalGame {
       this.ui.showToast(this.ui.t('notifyHordeTriggered'), 4500);
     };
 
-    this.zombies.onScreamerAlert = () => {
+    this.zombies.onScreamerAlert = (position) => {
+      this.audio.sound('scream', position);
       this.ui.showToast(this.ui.t('notifyScreamerAlert'), 3800);
     };
 
     this.zombies.onZombieKilled = (zombie, deathInfo) => {
+      if (this.network.active && this.network.isHost) this.network.socket.emit('game:death', { id: zombie.id, zone: deathInfo.hitZone || 'body', axe: !!deathInfo.canSever });
       if (this.combat) this.combat.handleZombieKilled(zombie, deathInfo);
     };
 
@@ -267,6 +283,8 @@ class ZombieSurvivalGame {
       }
     };
 
+    this.combat.onBloodSplash = () => { this.bloodCameraTime = Math.min(4, this.bloodCameraTime + 1.7); };
+    this.combat.onSound = (kind, pos) => this.audio.sound(kind, pos);
     this.combat.onNotify = (msg) => this.ui.showToast(msg, 2200);
     this.combat.onHitmarker = (info) => this.ui.flashHitmarker(info);
     this.combat.onInventoryChanged = () => this.onInventoryChanged();
@@ -312,6 +330,7 @@ class ZombieSurvivalGame {
     const usedItemId = slot.itemId;
     this.player.applyConsumableEffects(eff, usedItemId);
     this.inventory.removeSlotAmount(zone, idx, 1);
+    this.audio.sound('consume');
 
     const name = this.ui.itemName(def);
     if (wasBleeding && !this.player.isBleeding) {
@@ -323,6 +342,7 @@ class ZombieSurvivalGame {
   }
 
   dropInventorySlot(zone, idx, singleUnitOnly = false) {
+    if (this.network.active) { this.ui.showToast('Descarte de itens não é sincronizado no cooperativo.', 2500); return; }
     const slot = this.inventory.getSlot(zone, idx);
     if (!slot) return false;
     const def = ITEMS[slot.itemId];
@@ -377,6 +397,7 @@ class ZombieSurvivalGame {
     this.inventory.consumeItemById('nails', nailsNeeded);
     this.inventory.damageToolById('hammer', 2);
     this.planksBuiltCount += 1;
+    this.audio.sound('hammer', barricade.worldPos);
 
     if (this.zombies) {
       this.zombies.notifyNoise(barricade.worldPos, 22.0, 'hammering');
@@ -418,6 +439,12 @@ class ZombieSurvivalGame {
 
   tryRemoveBarricadePlank(barricade) {
     if (!barricade || barricade.planks.length === 0) return false;
+    if (this.network.active) {
+      const trial = new InventorySystem();
+      trial.hotbar = this.inventory.hotbar.map(s => s ? { ...s } : null);
+      trial.backpack = this.inventory.backpack.map(s => s ? { ...s } : null);
+      if (trial.addItem('plank', 1).remaining) { this.ui.showToast('Libere espaço para recuperar a tábua.', 2400); return false; }
+    }
     const removed = this.cabin.removeBarricadePlank(barricade);
     if (!removed || !removed.ok) return false;
 
@@ -497,7 +524,9 @@ class ZombieSurvivalGame {
       return this.combat ? this.combat.tryPlaceActiveTrap() : false;
     };
 
+    this.player.onPlayerHurt = () => this.audio.sound('hurt');
     this.player.onEmitNoise = (pos, radius, kind) => {
+      if (kind === 'footstep') this.audio.sound('footstep');
       if (this.zombies) this.zombies.notifyNoise(pos, radius, kind);
     };
 
@@ -508,6 +537,7 @@ class ZombieSurvivalGame {
       setTimeout(() => {
         if (!this.player.isDead) return;
         this.state = 'DEAD';
+        this.audio.setPlaying(false);
         this.player.enabled = false;
         const cs = this.environment.getCycleState();
         this.ui.showDeathScreen({
@@ -577,7 +607,15 @@ class ZombieSurvivalGame {
       return null;
     };
 
-    this.player.onPickupLoot = (pickup) => {
+    this.player.onPickupLoot = (pickup, claimed = false) => {
+      if (this.network.active && !claimed) {
+        const trial = new InventorySystem();
+        trial.hotbar = this.inventory.hotbar.map(s => s ? { ...s } : null);
+        trial.backpack = this.inventory.backpack.map(s => s ? { ...s } : null);
+        if (trial.addItem(pickup.itemId, pickup.count, pickup.durability, pickup.loadedAmmo ?? null).remaining > 0) { this.ui.showToast('Espaço insuficiente para coletar a pilha inteira.', 2500); return; }
+        this.network.claim(pickup.uid, ok => { if (ok) this.player.onPickupLoot(pickup, true); else this.ui.showToast('Item indisponível ou conexão perdida.', 2500); });
+        return;
+      }
       const def = ITEMS[pickup.itemId];
       const res = this.inventory.addItem(
         pickup.itemId,
@@ -609,7 +647,17 @@ class ZombieSurvivalGame {
       }
     };
 
-    this.player.onContainerSearch = (container) => {
+    this.player.onContainerSearch = (container, claimed = false) => {
+      if (this.network.active && !claimed) {
+        const trial = new InventorySystem();
+        trial.hotbar = this.inventory.hotbar.map(s => s ? { ...s } : null);
+        trial.backpack = this.inventory.backpack.map(s => s ? { ...s } : null);
+        if (container.itemsInside.some(item => trial.addItem(item.itemId, item.count).remaining > 0)) {
+          this.ui.showToast('Libere espaço para todo o conteúdo antes de abrir.', 2600); return;
+        }
+        this.network.claim(`container_${container.id}`, ok => { if (ok) this.player.onContainerSearch(container, true); else this.ui.showToast('Caixote já aberto ou conexão perdida.', 2500); });
+        return;
+      }
       const items = this.loot.openContainer(container);
       if (!items.length) {
         this.ui.showToast(this.ui.t('promptContainerEmpty'), 2000);
@@ -675,6 +723,7 @@ class ZombieSurvivalGame {
 
     this.player.onDoorToggle = (door) => {
       const res = this.cabin.toggleDoor(door);
+      this.audio.sound(res.action === 'locked_blocked' || res.action === 'barricaded_blocked' ? 'latch' : 'door');
       if (res.action === 'locked_blocked') {
         this.ui.showToast(this.ui.t('promptLockedDoor'), 2200);
       } else if (res.action === 'barricaded_blocked') {
@@ -684,6 +733,7 @@ class ZombieSurvivalGame {
 
     this.player.onDoorLockToggle = (door) => {
       const lockedNow = this.cabin.toggleDoorLock(door);
+      this.audio.sound('latch');
       this.player.doorsLockedCount += 1;
       this.ui.showToast(
         lockedNow ? this.ui.t('notifyDoorLocked') : this.ui.t('notifyDoorUnlocked'),
@@ -694,6 +744,7 @@ class ZombieSurvivalGame {
 
     this.player.onLampToggle = (lamp) => {
       const isOn = this.cabin.toggleLamp(lamp);
+      this.audio.sound('latch');
       const name = this.settings.language === 'en' ? lamp.labelEn : lamp.labelPt;
       const msg = isOn
         ? `${name}: ${this.ui.t('notifyLampOn')} (+${lamp.detectionPct}%)`
@@ -719,6 +770,9 @@ class ZombieSurvivalGame {
     }
     this.renderer.shadowMap.enabled = Boolean(preset.shadows);
     if (this.combat) this.combat.syncGoreSetting();
+    this.audio.setVolume();
+    if (this.settings.gore === false) this.bloodCameraTime = 0;
+    document.body.classList.toggle('bodycam-off', this.settings.bodycam === false);
     this.handleResize();
   }
 
@@ -730,6 +784,7 @@ class ZombieSurvivalGame {
     const renderH = Math.max(135, Math.floor(h * scale));
 
     this.renderer.setSize(renderW, renderH, false);
+    if (this.postfx) this.postfx.setSize(renderW, renderH);
     if (this.camera) {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
@@ -755,6 +810,7 @@ class ZombieSurvivalGame {
 
   bindGlobalKeys() {
     window.addEventListener('keydown', (e) => {
+      if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
       if ((e.code === 'Tab' || e.code === 'KeyI') && !e.repeat) {
         if (this.state === 'PLAYING' && !this.player.isDead) {
           e.preventDefault();
@@ -779,8 +835,11 @@ class ZombieSurvivalGame {
   }
 
   startSoloGame() {
+    if (this.network.room) this.network.leave();
+    this.audio.unlock();
     this.buildWorldSession();
     this.state = 'PLAYING';
+    this.audio.setPlaying(true);
     this.deathModalScheduled = false;
     this.player.enabled = true;
     this.player.inventoryOpen = false;
@@ -792,10 +851,28 @@ class ZombieSurvivalGame {
     this.player.requestLock();
   }
 
+  startNetworkGame() {
+    if (!this.network.room || this.network.room.phase !== 'playing') return;
+    this.audio.unlock();
+    this.network.active = true;
+    this.buildWorldSession();
+    if (!this.network.isHost) this.zombies.remoteDamageHandler = (id, amount, opts) => this.network.sendHit(id, amount, opts);
+    this.state = 'PLAYING';
+    this.audio.setPlaying(true);
+    this.player.enabled = true;
+    this.player.inventoryOpen = false;
+    this.player.resetForNewRun();
+    this.giveStarterLoadout();
+    this.ui.showGameplayHUD();
+    this.network.attachScene();
+    this.player.requestLock();
+  }
+
   pauseGame() {
     if (this.state !== 'PLAYING' || this.player.isDead) return;
     this.player.inventoryOpen = false;
     this.state = 'PAUSED';
+    this.audio.setPlaying(false);
     this.player.enabled = false;
     this.wasLockedDuringPlay = false;
     this.player.unlockPointer();
@@ -804,6 +881,8 @@ class ZombieSurvivalGame {
 
   resumeGame() {
     if (this.state !== 'PAUSED') return;
+    this.audio.unlock();
+    this.audio.setPlaying(true);
     this.state = 'PLAYING';
     this.player.enabled = true;
     this.player.inventoryOpen = false;
@@ -812,6 +891,8 @@ class ZombieSurvivalGame {
   }
 
   quitToMenu() {
+    if (this.network.room) this.network.leave();
+    this.audio.setPlaying(false);
     this.state = 'MENU';
     this.player.enabled = false;
     this.player.inventoryOpen = false;
@@ -822,6 +903,8 @@ class ZombieSurvivalGame {
   }
 
   continueEndless() {
+    this.audio.unlock();
+    this.audio.setPlaying(true);
     this.environment.continueAfterDawn();
     this.state = 'PLAYING';
     this.player.enabled = true;
@@ -831,6 +914,7 @@ class ZombieSurvivalGame {
   }
 
   trySkipDay() {
+    if (this.network.active) { this.network.socket.emit('room:skip'); this.ui.showToast('Voto enviado para pular o dia.', 2200); return; }
     if (this.environment.skipToNight()) {
       this.ui.showToast(this.ui.t('notifyDaySkipped'), 3600);
     } else {
@@ -859,8 +943,10 @@ class ZombieSurvivalGame {
       const cycleState = this.environment.getCycleState();
       this.cabin.update(dt, cycleState.isNight, cycleState.daylightFactor);
       if (this.loot) this.loot.update(dt);
-      if (this.zombies) this.zombies.update(dt, this.player);
+      if (this.zombies && (!this.network.active || this.network.isHost)) this.zombies.update(dt, this.player, this.network.active ? [...this.network.peers.values()] : []);
       if (this.combat) this.combat.update(dt);
+      this.network.update(dt);
+      this.audio.update(dt, this.camera, this.zombies.zombies, cycleState.isNight);
 
       if (!prevBleeding && this.player.isBleeding && !this.player.isDead) {
         this.ui.showToast(this.ui.t('notifyBleedingStart'), 3500);
@@ -895,7 +981,11 @@ class ZombieSurvivalGame {
       if (this.loot) this.loot.update(dt);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this.bloodCameraTime = Math.max(0, this.bloodCameraTime - dt);
+    const bloodOverlay = document.getElementById('blood-camera-overlay');
+    if (bloodOverlay) bloodOverlay.style.opacity = String(this.settings.gore !== false ? Math.min(0.8, this.bloodCameraTime / 2) : 0);
+    if (this.settings.bodycam !== false && this.postfx) this.postfx.render(dt, this.player.damageFlash || 0);
+    else this.renderer.render(this.scene, this.camera);
     requestAnimationFrame((t) => this.loop(t));
   }
 }

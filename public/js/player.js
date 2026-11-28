@@ -154,6 +154,7 @@ export class PlayerController {
     this.onBoundaryWarning = null;
     this.onEmitNoise = null;
     this.onPlayerDeath = null;
+    this.onPlayerHurt = null;
     this.boundaryWarnCooldown = 0;
 
     this.bindEvents();
@@ -469,6 +470,7 @@ export class PlayerController {
     this.health = Math.max(0, this.health - finalDmg);
 
     if (!opts.silentDot) {
+      if (this.onPlayerHurt) this.onPlayerHurt(finalDmg);
       this.invulnTimer = opts.invulnSec !== undefined ? opts.invulnSec : 0.38;
       this.damageFlash = clamp(this.damageFlash + clamp(finalDmg / 28, 0.32, 1.0), 0, 1.0);
       this.screenShake = Math.max(this.screenShake, clamp(finalDmg / 35, 0.25, 0.9));
@@ -617,7 +619,7 @@ export class PlayerController {
     });
 
     window.addEventListener('keydown', (e) => {
-      if (!this.enabled || this.inventoryOpen || this.isDead) return;
+      if (!this.enabled || this.inventoryOpen || this.isDead || (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName))) return;
       this.keys.add(e.code);
 
       if (e.code >= 'Digit1' && e.code <= 'Digit6' && !e.repeat) {

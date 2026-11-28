@@ -89,6 +89,7 @@ export class UIManager {
       settingsModal: document.getElementById('settings-modal'),
       controlsModal: document.getElementById('controls-modal'),
       infoModal: document.getElementById('info-modal'),
+      multiplayerModal: document.getElementById('multiplayer-modal'),
       dawnScreen: document.getElementById('dawn-screen'),
 
       menuTitle: document.getElementById('menu-title'),
@@ -112,6 +113,9 @@ export class UIManager {
       lblFovVal: document.getElementById('lbl-fov-val'),
       selLang: document.getElementById('sel-lang'),
       chkBob: document.getElementById('chk-bob'),
+      chkBodycam: document.getElementById('chk-bodycam'),
+      rngVolume: document.getElementById('rng-volume'),
+      lblVolumeVal: document.getElementById('lbl-volume-val'),
       chkGore: document.getElementById('chk-gore'),
       chkFps: document.getElementById('chk-fps'),
       inpSeed: document.getElementById('inp-seed'),
@@ -167,6 +171,7 @@ export class UIManager {
     this.el.settingsModal.classList.add('hidden');
     this.el.controlsModal.classList.add('hidden');
     this.el.infoModal.classList.add('hidden');
+    this.el.multiplayerModal.classList.add('hidden');
     this.el.dawnScreen.classList.add('hidden');
     if (this.el.deathScreen) this.el.deathScreen.classList.add('hidden');
     this.el.inventoryModal.classList.add('hidden');
@@ -195,7 +200,7 @@ export class UIManager {
 
     this.el.btnMpInfo.addEventListener('click', async () => {
       this.returnModalAfterSubpanel = 'main';
-      await this.showMultiplayerStatus();
+      this.handlers.onOpenMultiplayer();
     });
 
     this.el.btnOpenSettings.addEventListener('click', () => {
@@ -240,6 +245,8 @@ export class UIManager {
       this.el.lblSensVal.textContent = Number(this.el.rngSens.value).toFixed(1);
     });
 
+    this.el.rngVolume.addEventListener('input', () => { this.el.lblVolumeVal.textContent = this.el.rngVolume.value; });
+
     this.el.rngFov.addEventListener('input', () => {
       this.el.lblFovVal.textContent = this.el.rngFov.value;
     });
@@ -250,6 +257,8 @@ export class UIManager {
       this.settings.fov = Number(this.el.rngFov.value);
       this.settings.language = this.el.selLang.value;
       this.settings.headBob = this.el.chkBob.checked;
+      this.settings.bodycam = this.el.chkBodycam.checked;
+      this.settings.masterVolume = Number(this.el.rngVolume.value) / 100;
       this.settings.gore = this.el.chkGore.checked;
       this.settings.showFps = this.el.chkFps.checked;
       this.settings.seed = this.el.inpSeed.value.trim();
@@ -328,6 +337,9 @@ export class UIManager {
     this.el.lblFovVal.textContent = String(this.settings.fov);
     this.el.selLang.value = this.settings.language;
     this.el.chkBob.checked = Boolean(this.settings.headBob);
+    this.el.chkBodycam.checked = this.settings.bodycam !== false;
+    this.el.rngVolume.value = String(Math.round(this.settings.masterVolume * 100));
+    this.el.lblVolumeVal.textContent = this.el.rngVolume.value;
     this.el.chkGore.checked = Boolean(this.settings.gore);
     this.el.chkFps.checked = Boolean(this.settings.showFps);
     this.el.inpSeed.value = this.settings.seed || '';
@@ -590,39 +602,15 @@ export class UIManager {
         : 'MOVER P/ HOTBAR (1–6)';
   }
 
-  async showMultiplayerStatus() {
-    this.hideAllModals();
-    this.el.infoTag.textContent = 'REDE & MULTIPLAYER';
-    this.el.infoTitle.textContent = 'STATUS DO SERVIDOR';
-    this.el.infoBody.textContent = 'Verificando conexão com o servidor Node.js / Socket.IO...';
-    this.el.infoModal.classList.remove('hidden');
-
-    try {
-      const t0 = performance.now();
-      const resp = await fetch('./api/health', { cache: 'no-store' });
-      const latency = Math.round(performance.now() - t0);
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      const data = await resp.json();
-      this.el.infoBody.innerHTML =
-        `<strong>Servidor Node.js + Socket.IO:</strong> ONLINE (${latency} ms)<br>` +
-        `<strong>Versão / Etapa Atual:</strong> v${data.version} — Etapa ${data.stage}<br><br>` +
-        `Conforme o cronograma incremental da arquitetura, a criação de salas privadas por código, lobby cooperativo e sincronização autoritativa entram na <strong>Etapa 5</strong>. O Modo Solo já está 100% jogável.`;
-    } catch (_err) {
-      this.el.infoBody.innerHTML =
-        `<strong>Servidor Node.js:</strong> MODO ESTÁTICO / OFFLINE<br><br>` +
-        `O cliente detectou execução sem backend ativo e permanece 100% funcional no <strong>Modo Solo</strong> independente.`;
-    }
-  }
-
   showCredits() {
     this.hideAllModals();
     this.el.infoTag.textContent = 'ARQUITETURA DO PROJETO';
     this.el.infoTitle.textContent = 'CRÉDITOS TÉCNICOS';
     this.el.infoBody.innerHTML =
-      `<strong>SOBREVIVÊNCIA ZUMBI — BODYCAM PS2 (v0.3.0)</strong><br>` +
+      `<strong>SOBREVIVÊNCIA ZUMBI — BODYCAM PS2 (v0.5.0)</strong><br>` +
       `Engine 3D: Three.js (ES Modules) + WebGL Low-Res Pixel Pipeline<br>` +
       `Assets: 100% Procedurais (Texturas Bayer Dithering, Malhas Articuladas, Animações em 1ª Pessoa por Item)<br>` +
-      `Etapa 3 Ativa: 7 Classes de Zumbi, IA Sensorial + Pathfinding A*, Armas de Fogo/Brancas, Armadilhas, Ondas e Horda.`;
+      `Etapa 5: salas cooperativas, chat, sincronização inicial, áudio procedural e combate.`;
     this.el.infoModal.classList.remove('hidden');
   }
 

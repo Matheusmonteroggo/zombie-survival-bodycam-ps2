@@ -83,6 +83,7 @@ export class LootManager {
     this.scene.add(this.group);
 
     this.pickups = [];
+    this.nextPickupId = 1;
     this.containers = [];
     this.interactables = [];
     this.splinters = [];
@@ -227,7 +228,7 @@ export class LootManager {
     this.group.add(root);
 
     const pickupObj = {
-      uid: `loot_${Math.random().toString(36).slice(2, 9)}`,
+      uid: `loot_${this.nextPickupId++}`,
       itemId,
       count,
       durability: durability !== null ? durability : def.maxDurability || null,
