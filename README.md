@@ -53,6 +53,18 @@ fly deploy
 
 A aplicação fica em `https://zombie-survival-bodycam-ps2.fly.dev`. O health check usa `GET /api/health`; a máquina é suspensa quando fica ociosa e acorda na primeira conexão.
 
+## Deploy no Render
+
+O repositório inclui `render.yaml`, um Blueprint pronto para o Render.
+
+1. No painel do Render, clique em **New +** e escolha **Blueprint**.
+2. Conecte o repositório `Matheusmonteroggo/zombie-survival-bodycam-ps2` e selecione a branch `main`.
+3. Confirme o serviço `zombie-survival-bodycam-ps2` (plano Free, região Ohio) e clique em **Apply**.
+4. O Render executa `npm ci` e inicia com `npm start`; a porta é injetada pela variável `PORT`.
+5. O health check usa `GET /api/health`. A URL pública fica no formato `https://zombie-survival-bodycam-ps2.onrender.com` (o Render acrescenta um sufixo se o nome já estiver em uso).
+
+Cada push na branch `main` dispara um novo deploy. No plano Free o serviço hiberna após alguns minutos sem acesso e leva alguns segundos para acordar; WebSockets são suportados, então o cooperativo funciona normalmente.
+
 ## Pendências em relação ao GDD
 
 Esta versão ainda **não implementa todo o GDD**. Além das limitações cooperativas acima, faltam NPCs, progressão persistente entre partidas (XP, níveis, perks, conquistas e diários ficam apenas na sessão do navegador) e a seleção de skins. O modo solo ainda utiliza o servidor local para servir os arquivos; não funciona abrindo o HTML diretamente. Áudio e gore são procedurais e estilizados, não gravações ou simulação anatômica realista.
