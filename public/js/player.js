@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js?v=1.5.3';
-import { clamp, lerp } from './utils.js?v=1.5.3';
+import { CONFIG } from './config.js?v=1.6.0';
+import { clamp, lerp } from './utils.js?v=1.6.0';
 import {
   ITEMS,
   createItemMesh3D,
   createFirstPersonHandMesh,
   createLeftHandMesh,
   applyOperativeSkinToHands
-} from './items.js?v=1.5.3';
+} from './items.js?v=1.6.0';
 
 const ANIM_DURATIONS = {
   equip: 0.24,
@@ -319,6 +319,46 @@ export class PlayerController {
     this.equippedItemId = null;
     this.displayedItemId = null;
     if (prevId) this.syncEquippedViewmodel(prevId);
+  }
+
+  setFirstPersonVisible(visible) {
+    const vis = Boolean(visible);
+    if (this.viewmodelAnchor) {
+      this.viewmodelAnchor.visible = vis;
+    }
+    if (!vis) {
+      if (this.flashlight) this.flashlight.intensity = 0;
+      if (this.irLight) this.irLight.intensity = 0;
+    } else {
+      if (this.flashlight) this.flashlight.intensity = this.flashlightOn ? 4.4 : 0;
+      if (this.irLight) this.irLight.intensity = this.nightVisionOn ? 2.45 : 0;
+    }
+  }
+
+  clearViewmodelState() {
+    this.exitScope(true);
+    this.scopeProgress = 0;
+    this.animState.type = null;
+    this.animState.time = 0;
+    this.animState.retainItemId = null;
+    this.pendingEquipItemId = null;
+    this.useAnimTimer = 0;
+    this.equippedItemId = null;
+    this.displayedItemId = null;
+    if (this.holderGroup && this.viewmodelAnchor) {
+      this.viewmodelAnchor.remove(this.holderGroup);
+    }
+    this.holderGroup = null;
+    this.itemMesh = null;
+    this.rightHandMesh = null;
+    if (this.leftHandGroup) {
+      this.leftHandGroup.visible = false;
+    }
+    this.resetMobileInputs();
+    this.keys.clear();
+    this.setFlashlight(false);
+    this.setNightVision(false);
+    this.setFirstPersonVisible(false);
   }
 
   setFlashlight(state) {
@@ -784,6 +824,7 @@ export class PlayerController {
     this.animState.retainItemId = null;
     this.setFlashlight(false);
     this.setNightVision(false);
+    this.setFirstPersonVisible(true);
     this.syncCamera(0);
   }
 

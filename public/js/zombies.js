@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js?v=1.5.3';
-import { clamp, lerp } from './utils.js?v=1.5.3';
+import { CONFIG } from './config.js?v=1.6.0';
+import { clamp, lerp } from './utils.js?v=1.6.0';
 
 export const ZOMBIE_CLASSES = {
   WALKER: {

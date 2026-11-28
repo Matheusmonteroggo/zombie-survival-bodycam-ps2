@@ -1192,6 +1192,8 @@ kbd {
   align-items: center;
   justify-content: center;
   padding: 20px;
+  pointer-events: auto;
+  touch-action: manipulation;
   background: radial-gradient(circle at center, rgba(6, 9, 12, 0.76) 0%, rgba(2, 4, 6, 0.92) 100%);
   backdrop-filter: blur(3px);
 }
@@ -1204,6 +1206,8 @@ kbd {
   width: min(620px, 95vw);
   max-height: 90vh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y manipulation;
   padding: 24px 28px;
   background: linear-gradient(165deg, rgba(14, 19, 23, 0.96) 0%, rgba(8, 11, 14, 0.98) 100%);
   border: 1px solid rgba(242, 180, 65, 0.28);
@@ -3116,5 +3120,159 @@ body.hud-editing [data-hud-widget].hud-widget-selected {
     transform-origin: top center;
   }
 }
+
+/* ==========================================================================
+   v1.6.0: MOCHILA RESPONSIVA MOBILE + CHAT DE VOZ 3D POR PROXIMIDADE (WEBRTC)
+   ========================================================================== */
+.inv-header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.inv-top-close-btn {
+  padding: 7px 14px;
+  font-family: var(--font-osd);
+  font-size: 0.78rem;
+  font-weight: 800;
+  border-color: rgba(255, 110, 96, 0.55);
+  color: #ffd8d2;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.inv-cell,
+.hotbar-slot,
+.game-btn,
+.blade-btn {
+  touch-action: manipulation;
+}
+
+@media (max-height: 520px) {
+  .inv-panel {
+    width: min(880px, 96vw);
+    padding: 10px 14px;
+  }
+
+  .inv-header {
+    margin-bottom: 6px;
+    align-items: center;
+  }
+
+  .inv-weight-box {
+    width: 150px;
+  }
+
+  .inv-section-label {
+    margin: 4px 0 4px;
+    font-size: 0.62rem;
+  }
+
+  .inv-grid {
+    gap: 5px;
+  }
+
+  .inv-cell {
+    max-height: 48px;
+  }
+
+  .inv-footer {
+    margin-top: 8px;
+    padding-top: 6px;
+  }
+}
+
+.mp-voice-lobby-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+  padding: 8px 12px;
+  background: rgba(12, 22, 18, 0.66);
+  border: 1px solid rgba(62, 242, 156, 0.28);
+  border-left: 3px solid #3ef29c;
+  border-radius: 3px;
+}
+
+.voice-lobby-status {
+  font-family: var(--font-osd);
+  font-size: 0.74rem;
+  color: #cfeadf;
+}
+
+.game-btn.voice-live,
+.tactical-chip.voice-live {
+  border-color: rgba(62, 242, 156, 0.68);
+  color: #a7ffd4;
+  background: rgba(16, 48, 34, 0.78);
+}
+
+.game-btn.voice-talking,
+.tactical-chip.voice-talking,
+.mob-util-chip.voice-talking {
+  border-color: #3ef29c !important;
+  color: #ffffff !important;
+  background: rgba(24, 96, 62, 0.92) !important;
+  box-shadow: 0 0 14px rgba(62, 242, 156, 0.55);
+}
+
+.mp-player-list li.speaking {
+  color: #9effce;
+  text-shadow: 0 0 8px rgba(62, 242, 156, 0.45);
+}
+
+.mp-hud-btn-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.voice-speakers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 5px;
+  pointer-events: none;
+}
+
+.voice-speaker-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 8px;
+  font-family: var(--font-osd);
+  font-size: 0.68rem;
+  color: #d8ffec;
+  background: rgba(8, 22, 16, 0.84);
+  border-left: 2px solid #3ef29c;
+  border-radius: 2px;
+}
+
+.voice-speaker-pill.muffled {
+  border-left-color: #f2b441;
+  color: #ffe9be;
+}
+
+.vs-dist {
+  color: rgba(216, 255, 236, 0.72);
+  font-size: 0.64rem;
+}
+
+.vs-meter {
+  width: 38px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.vs-meter-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #2ec97e, #7bffbe);
+}
+
 
 

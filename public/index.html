@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>NOITE NA MATA — BODYCAM SURVIVAL PS2</title>
-  <link rel="stylesheet" href="./style.css?v=1.5.3" />
+  <link rel="stylesheet" href="./style.css?v=1.6.0" />
   <script type="importmap">
     {
       "imports": {
@@ -69,7 +69,7 @@
       <div class="scoreboard-foot">
         <span><kbd>I</kbd> Abrir Mochila</span>
         <span><kbd>SEGURE E</kbd> Reanimar Aliado Abatido</span>
-        <span><kbd>ENTER</kbd> Rádio Chat</span>
+        <span><kbd>M</kbd> Voz 3D • <kbd>ENTER</kbd> Rádio Chat</span>
       </div>
     </div>
   </div>
@@ -391,6 +391,7 @@
         <button id="mob-btn-backpack" type="button" class="mob-util-chip" title="Mochila">🎒 ITENS</button>
         <button id="mob-btn-perks" type="button" class="mob-util-chip" title="Habilidades e Diários">⭐ PERKS</button>
         <button id="mob-btn-skip-day" type="button" class="mob-util-chip hidden" title="Avançar para a Noite">🌙 NOITE</button>
+        <button id="mob-btn-voice" type="button" class="mob-util-chip hidden" title="Chat de Voz 3D por Proximidade">🎙 VOZ</button>
         <button id="mob-btn-coop-board" type="button" class="mob-util-chip hidden" title="Placar Co-op">📊</button>
         <button id="mob-btn-coop-chat" type="button" class="mob-util-chip hidden" title="Rádio Chat">💬</button>
         <button id="mob-btn-hud-editor" type="button" class="mob-util-chip accent" title="Configurar HUD Mobile">🎛 HUD</button>
@@ -538,11 +539,14 @@
           <div class="dialog-kicker">EQUIPAMENTO TÁTICO &amp; SUPRIMENTOS</div>
           <h2 id="inv-title">MOCHILA DE SOBREVIVÊNCIA</h2>
         </div>
-        <div class="inv-weight-box">
-          <div id="inv-weight-label" class="inv-weight-label">PESO: 0.0 / 25.0 KG</div>
-          <div class="inv-weight-track">
-            <div id="inv-weight-fill" class="inv-weight-fill" style="width: 0%"></div>
+        <div class="inv-header-right">
+          <div class="inv-weight-box">
+            <div id="inv-weight-label" class="inv-weight-label">PESO: 0.0 / 25.0 KG</div>
+            <div class="inv-weight-track">
+              <div id="inv-weight-fill" class="inv-weight-fill" style="width: 0%"></div>
+            </div>
           </div>
+          <button id="btn-close-inventory-top" type="button" class="game-btn inv-top-close-btn" aria-label="Fechar Mochila">✕ FECHAR</button>
         </div>
       </div>
 
@@ -611,7 +615,7 @@
     </div>
 
     <div class="title-left-column">
-      <div class="brand-kicker">AXON TACTICAL ARCHIVE // BUILD 1.5.3</div>
+      <div class="brand-kicker">AXON TACTICAL ARCHIVE // BUILD 1.6.0</div>
       <h1 id="menu-title" class="horror-logo">NOITE NA MATA</h1>
       <p id="menu-subtitle" class="horror-subtitle">BODYCAM SURVIVAL HORROR // PS2 EDITION</p>
 
@@ -702,6 +706,10 @@
           <label class="mp-inline-chk"><input id="mp-gore" type="checkbox" checked /> Gore</label>
         </div>
         <ul id="mp-players" class="mp-player-list"></ul>
+        <div class="mp-voice-lobby-bar">
+          <button id="mp-voice-toggle" type="button" class="game-btn">🎙 ATIVAR VOZ 3D</button>
+          <span id="mp-voice-status" class="voice-lobby-status">Ative seu microfone para falar com aliados próximos (áudio espacial 0–34m).</span>
+        </div>
         <div class="btn-group">
           <button id="mp-ready" class="game-btn">MARCAR PRONTO</button>
           <button id="mp-start" class="game-btn primary">INICIAR PARTIDA</button>
@@ -714,14 +722,18 @@
         </div>
       </div>
       <div class="dialog-footer">
-        <span>Sincronização em tempo real de zumbis, portas, barricadas e loot.</span>
+        <span>Sincronização em tempo real de zumbis, portas, barricadas, loot e voz 3D.</span>
         <button id="mp-back" class="game-btn">VOLTAR</button>
       </div>
     </div>
   </div>
   <div id="mp-hud" class="hidden">
+    <div id="mp-voice-speakers" class="voice-speakers-list" aria-live="off"></div>
     <div id="mp-hud-log" aria-live="polite"></div>
-    <button id="mp-chat-open" class="tactical-chip">RÁDIO CHAT [ENTER]</button>
+    <div class="mp-hud-btn-row">
+      <button id="mp-hud-voice-btn" type="button" class="tactical-chip">🎙 [M] VOZ 3D</button>
+      <button id="mp-chat-open" class="tactical-chip">RÁDIO CHAT [ENTER]</button>
+    </div>
   </div>
 
   <!-- MENU DE PAUSA -->
@@ -799,6 +811,16 @@
         <label for="chk-touch-invert">Inverter Eixo Y no Toque</label>
         <input id="chk-touch-invert" type="checkbox" />
 
+        <label for="sel-voice-mode">Chat de Voz 3D por Proximidade (Co-op)</label>
+        <select id="sel-voice-mode">
+          <option value="open">Voz Aberta (Detecção Automática)</option>
+          <option value="ptt">Apertar p/ Falar (Segurar [H / CapsLock] ou Botão 🎙)</option>
+          <option value="off">Microfone Desativado (Apenas Ouvir em 3D)</option>
+        </select>
+
+        <label for="rng-voice-volume">Volume da Voz dos Aliados (<span id="lbl-voice-vol-val">100</span>%)</label>
+        <input id="rng-voice-volume" type="range" min="0" max="150" step="5" value="100" />
+
         <label>Posição, Tamanho e Opacidade da HUD</label>
         <button id="btn-settings-hud-editor" type="button" class="game-btn">📱 PERSONALIZAR HUD MOBILE</button>
       </div>
@@ -835,6 +857,7 @@
         <div class="ctrl-item"><kbd>X</kbd> (Segurar) <span>Arrancar Tábua de Barricada</span></div>
         <div class="ctrl-item"><kbd>Q</kbd> / <kbd>DIR</kbd> <span>Usar Consumível / Armar Armadilha</span></div>
         <div class="ctrl-item"><kbd>I</kbd> / <kbd>TAB</kbd> <span>Mochila • Placar Co-op ([Tab] / [F1])</span></div>
+        <div class="ctrl-item"><kbd>M</kbd> / <kbd>H</kbd> <span>Voz 3D por Proximidade (Mutar • Segurar p/ Falar)</span></div>
         <div class="ctrl-item"><kbd>K</kbd> / <kbd>T</kbd> <span>Perks, Skins &amp; Diários • Pular Dia</span></div>
       </div>
       <div class="dialog-footer">
@@ -886,6 +909,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="./js/main.js?v=1.5.3"></script>
+  <script type="module" src="./js/main.js?v=1.6.0"></script>
 </body>
 </html>

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { ZOMBIE_CLASSES } from './zombies.js?v=1.5.3';
-import { SKINS } from './progression.js?v=1.5.3';
-import { ITEMS, createItemMesh3D } from './items.js?v=1.5.3';
+import { ZOMBIE_CLASSES } from './zombies.js?v=1.6.0';
+import { SKINS } from './progression.js?v=1.6.0';
+import { ITEMS, createItemMesh3D } from './items.js?v=1.6.0';
+import { ProximityVoiceManager } from './voice.js?v=1.6.0';
 
 // Co-op completo replicado via servidor (v1.1.0):
 // Sala ate 8 jogadores, configuracoes de lobby do host, migracao automatica de host, reviver aliados, fogo amigo, placar [Tab] com ping,
@@ -92,6 +93,8 @@ export class NetworkManager {
     if (this.el.ff) this.el.ff.onchange = () => this.pushHostSettings();
     if (this.el.gore) this.el.gore.onchange = () => this.pushHostSettings();
 
+    this.voice = new ProximityVoiceManager(this);
+
     window.addEventListener('keydown', (e) => {
       if (
         this.active &&
@@ -131,27 +134,39 @@ export class NetworkManager {
   }
 
   open() {
+    if (!this.active) {
+      this.game.player?.clearViewmodelState?.();
+    }
     this.game.ui.hideAllModals();
     this.el.modal.classList.remove('hidden');
     this.status(this.room ? '' : 'Crie uma sala ou entre com o código de um amigo.');
     this.render();
+    this.voice?.renderVoiceUI?.();
   }
 
   openChat() {
     if (!this.active || this.game.player.isDead) return;
+    this.game.mobile?.resetAllTouches?.();
+    this.game.modalOverlayOpen = true;
     this.game.wasLockedDuringPlay = false;
-    this.game.player.keys.clear();
+    this.game.player.keys?.clear?.();
     this.game.player.enabled = false;
-    this.game.player.unlockPointer();
+    this.game.player.unlockPointer?.();
     this.open();
     this.el['chat-input'].focus();
   }
 
   closeChat() {
     this.el.modal.classList.add('hidden');
-    if (this.game.state === 'PLAYING' && !this.game.player.isDead) {
-      this.game.player.enabled = true;
-      this.game.player.requestLock();
+    this.game.modalOverlayOpen = false;
+    if (this.game.player) this.game.player.inventoryOpen = false;
+    this.game.mobile?.resetAllTouches?.();
+    if (this.game.state === 'PLAYING') {
+      this.game.ui.showGameplayHUD?.();
+      if (!this.game.player.isDead) {
+        this.game.player.enabled = true;
+        this.game.player.requestLock?.();
+      }
     }
   }
 
@@ -187,6 +202,7 @@ export class NetworkManager {
           }
           this.room = r.room;
           this.applySnapshot(r);
+          this.voice?.syncRoomPeers?.();
           this.render();
         });
       }
@@ -207,8 +223,18 @@ export class NetworkManager {
         this.game.settings.gore = room.settings.gore !== false;
         this.game.applyRuntimeSettings?.();
       }
+      this.voice?.syncRoomPeers?.();
       this.render();
       this.removeMissingPeers();
+    });
+
+    socket.on('voice:signal', (msg) => {
+      this.voice?.handleSignal?.(msg);
+    });
+
+    socket.on('voice:state', (st) => {
+      this.voice?.handleRemoteVoiceState?.(st);
+      if (!this.active && this.room) this.render();
     });
 
     socket.on('room:host_migrated', (info) => {
@@ -301,6 +327,9 @@ export class NetworkManager {
       if (!this.active || !this.game.player) return;
       const wasDeadModal = this.game.state === 'DEAD';
       this.game.player.reviveFromDowned(0.5);
+      this.game.player.inventoryOpen = false;
+      this.game.modalOverlayOpen = false;
+      this.game.mobile?.resetAllTouches?.();
       if (wasDeadModal) {
         this.game.deathModalScheduled = false;
         this.game.state = 'PLAYING';
@@ -593,6 +622,7 @@ export class NetworkManager {
         this.token = result.token;
         this.el.password.value = '';
         this.status('Sala conectada.');
+        this.voice?.syncRoomPeers?.();
         this.render();
       }
     );
@@ -602,6 +632,7 @@ export class NetworkManager {
     const room = this.room;
     this.el.lobby.classList.toggle('hidden', !room);
     this.el.create.disabled = this.el.join.disabled = !!room;
+    this.voice?.renderVoiceUI?.();
     if (!room) return;
 
     const cfg = room.settings || { difficulty: 'SURVIVOR', friendlyFire: false, gore: true };
@@ -629,7 +660,11 @@ export class NetworkManager {
       const li = document.createElement('li');
       const skinLabel = SKINS[p.skin]?.namePt || 'Padrão';
       const stateStr = p.connected ? (p.ready ? 'PRONTO' : 'AGUARDANDO') : 'RECONECTANDO';
-      li.textContent = `${p.name}${p.id === room.hostId ? ' [HOST]' : ''} (${skinLabel}) — ${stateStr}`;
+      const isTalking = this.voice?.isPeerSpeaking?.(p.id) || Boolean(p.voiceSpeaking);
+      const isMuted = this.voice ? this.voice.isPeerMuted(p.id) : p.voiceMuted !== false;
+      const micBadge = isTalking ? '🔊 ' : isMuted ? '🔇 ' : '🎙 ';
+      if (isTalking) li.classList.add('speaking');
+      li.textContent = `${micBadge}${p.name}${p.id === room.hostId ? ' [HOST]' : ''} (${skinLabel}) — ${stateStr}`;
       this.el.players.appendChild(li);
     }
 
@@ -694,6 +729,7 @@ export class NetworkManager {
 
   leave() {
     if (this.socket && this.room) this.socket.emit('room:leave');
+    this.voice?.leaveRoom?.();
     for (const peer of this.peers.values()) this.disposePeer(peer);
     this.active = false;
     this.room = null;
@@ -702,6 +738,9 @@ export class NetworkManager {
     this.lastWorld = null;
     this.peers.clear();
     this.el.hud.classList.add('hidden');
+    if (this.game?.state !== 'PLAYING') {
+      this.game?.player?.clearViewmodelState?.();
+    }
     this.render();
   }
 
@@ -954,6 +993,22 @@ export class NetworkManager {
     muzzleLightAnchor.position.set(0, -0.32, -0.38);
     rightArmRig.elbowPivot.add(muzzleLightAnchor);
 
+    // Anel holografico tatico sutil acima do capacete quando o aliado fala no Chat de Voz 3D!
+    const voiceBeaconMat = new THREE.MeshBasicMaterial({
+      color: 0x3ef29c,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide
+    });
+    const voiceBeacon = new THREE.Mesh(
+      new THREE.RingGeometry(0.085, 0.125, 16),
+      voiceBeaconMat
+    );
+    voiceBeacon.rotation.x = Math.PI * 0.5;
+    voiceBeacon.position.set(0, 0.27, 0);
+    voiceBeacon.visible = false;
+    head.add(voiceBeacon);
+
     const hitMeshes = [torso, plateCarrier, headSkull, balaclavaMask, helmetShell, pelvis, leftLegRig.thigh, rightLegRig.thigh];
 
     return {
@@ -972,6 +1027,8 @@ export class NetworkManager {
       weaponMount,
       peerLightAnchor,
       muzzleLightAnchor,
+      voiceBeacon,
+      voiceBeaconMat,
       recLedMat,
       clothMat,
       vestMat,
@@ -1197,6 +1254,19 @@ export class NetworkManager {
         peer.recLedMat.color.setHex(blink ? 0xff2b24 : 0x450907);
       }
 
+      // Indicador 3D de voz por proximidade acima do capacete do aliado
+      if (peer.voiceBeacon) {
+        const showVoice = Boolean(peer.isSpeaking && !peer.isDead);
+        peer.voiceBeacon.visible = showVoice;
+        if (showVoice) {
+          const pulse = 1 + Math.sin(nowSec * 14.0) * 0.18;
+          peer.voiceBeacon.scale.setScalar(pulse);
+          if (peer.voiceBeaconMat) {
+            peer.voiceBeaconMat.opacity = Math.max(0.28, Math.min(0.95, (peer.voiceGain ?? 0.85) * 0.95));
+          }
+        }
+      }
+
       if (peer.muzzleTimer > 0) {
         peer.muzzleTimer = Math.max(0, peer.muzzleTimer - dt);
       }
@@ -1335,6 +1405,9 @@ export class NetworkManager {
   }
 
   update(dt) {
+    if (this.room) {
+      this.voice?.update?.(dt);
+    }
     if (!this.active || !this.connected) return;
     this.sendTimer -= dt;
     this.objectTimer -= dt;

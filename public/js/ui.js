@@ -1,6 +1,6 @@
-import { CONFIG, I18N, saveSettings } from './config.js?v=1.5.3';
-import { formatTimeMMSS } from './utils.js?v=1.5.3';
-import { ITEMS, RARITY_TIERS, generateItemIcons } from './items.js?v=1.5.3';
+import { CONFIG, I18N, saveSettings } from './config.js?v=1.6.0';
+import { formatTimeMMSS } from './utils.js?v=1.6.0';
+import { ITEMS, RARITY_TIERS, generateItemIcons } from './items.js?v=1.6.0';
 import {
   DIFFICULTIES,
   PERKS,
@@ -9,7 +9,7 @@ import {
   STORY_META,
   ACHIEVEMENTS,
   SKINS
-} from './progression.js?v=1.5.3';
+} from './progression.js?v=1.6.0';
 
 export class UIManager {
   constructor(settings, handlers, progression = null) {
@@ -25,6 +25,7 @@ export class UIManager {
     this.itemIcons = generateItemIcons();
 
     this.selectedInvSlot = null;
+    this.lastInvSlotTap = { zone: null, index: -1, time: 0 };
 
     this.el = {
       loadingScreen: document.getElementById('loading-screen'),
@@ -158,6 +159,7 @@ export class UIManager {
       btnInvSplit: document.getElementById('btn-inv-split'),
       btnInvDrop: document.getElementById('btn-inv-drop'),
       btnCloseInv: document.getElementById('btn-close-inventory'),
+      btnCloseInvTop: document.getElementById('btn-close-inventory-top'),
 
       goreModal: document.getElementById('gore-warning-modal'),
       mainMenu: document.getElementById('main-menu'),
@@ -204,6 +206,9 @@ export class UIManager {
       rngTouchSens: document.getElementById('rng-touch-sens'),
       lblTouchSensVal: document.getElementById('lbl-touch-sens-val'),
       chkTouchInvert: document.getElementById('chk-touch-invert'),
+      selVoiceMode: document.getElementById('sel-voice-mode'),
+      rngVoiceVolume: document.getElementById('rng-voice-volume'),
+      lblVoiceVolVal: document.getElementById('lbl-voice-vol-val'),
       btnSaveSettings: document.getElementById('btn-save-settings'),
 
       btnCloseControls: document.getElementById('btn-close-controls'),
@@ -435,6 +440,12 @@ export class UIManager {
       });
     }
 
+    if (this.el.rngVoiceVolume && this.el.lblVoiceVolVal) {
+      this.el.rngVoiceVolume.addEventListener('input', () => {
+        this.el.lblVoiceVolVal.textContent = String(Math.round(Number(this.el.rngVoiceVolume.value)));
+      });
+    }
+
     this.el.btnSaveSettings.addEventListener('click', () => {
       this.settings.preset = this.el.selPreset.value;
       this.settings.mouseSensitivity = Number(this.el.rngSens.value);
@@ -449,6 +460,10 @@ export class UIManager {
       if (this.el.selMobileMode) this.settings.mobileMode = this.el.selMobileMode.value;
       if (this.el.rngTouchSens) this.settings.touchSensitivity = Number(this.el.rngTouchSens.value);
       if (this.el.chkTouchInvert) this.settings.touchInvertY = this.el.chkTouchInvert.checked;
+      if (this.el.selVoiceMode) this.settings.voiceMode = this.el.selVoiceMode.value;
+      if (this.el.rngVoiceVolume) {
+        this.settings.voiceVolume = Number(this.el.rngVoiceVolume.value) / 100;
+      }
 
       saveSettings(this.settings);
       this.applyTranslations();
@@ -487,9 +502,63 @@ export class UIManager {
       });
     }
 
-    this.el.btnCloseInv.addEventListener('click', () => {
-      if (this.handlers.onCloseInventory) this.handlers.onCloseInventory();
-    });
+    const bindCloseInventoryBtn = (btn) => {
+      if (!btn) return;
+      let lastCloseTouchMs = 0;
+      btn.addEventListener(
+        'touchend',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          lastCloseTouchMs =
+            typeof performance !== 'undefined' && typeof performance.now === 'function'
+              ? performance.now()
+              : Date.now();
+          if (this.handlers.onCloseInventory) this.handlers.onCloseInventory();
+        },
+        { passive: false }
+      );
+      btn.addEventListener('click', (e) => {
+        const now =
+          typeof performance !== 'undefined' && typeof performance.now === 'function'
+            ? performance.now()
+            : Date.now();
+        if (now - lastCloseTouchMs < 350) return;
+        e.stopPropagation();
+        if (this.handlers.onCloseInventory) this.handlers.onCloseInventory();
+      });
+    };
+
+    bindCloseInventoryBtn(this.el.btnCloseInv);
+    bindCloseInventoryBtn(this.el.btnCloseInvTop);
+
+    // Tocar/clicar fora do painel da mochila (no fundo escuro) fecha a mochila imediatamente!
+    if (this.el.inventoryModal) {
+      let lastBackdropTouchMs = 0;
+      this.el.inventoryModal.addEventListener(
+        'touchend',
+        (e) => {
+          if (e.target !== this.el.inventoryModal) return;
+          e.preventDefault();
+          e.stopPropagation();
+          lastBackdropTouchMs =
+            typeof performance !== 'undefined' && typeof performance.now === 'function'
+              ? performance.now()
+              : Date.now();
+          if (this.handlers.onCloseInventory) this.handlers.onCloseInventory();
+        },
+        { passive: false }
+      );
+      this.el.inventoryModal.addEventListener('click', (e) => {
+        if (e.target !== this.el.inventoryModal) return;
+        const now =
+          typeof performance !== 'undefined' && typeof performance.now === 'function'
+            ? performance.now()
+            : Date.now();
+        if (now - lastBackdropTouchMs < 350) return;
+        if (this.handlers.onCloseInventory) this.handlers.onCloseInventory();
+      });
+    }
 
     this.el.btnInvUse.addEventListener('click', () => {
       if (this.selectedInvSlot && this.handlers.onInvUseSlot) {
@@ -576,6 +645,16 @@ export class UIManager {
     }
     if (this.el.chkTouchInvert) {
       this.el.chkTouchInvert.checked = Boolean(this.settings.touchInvertY);
+    }
+    if (this.el.selVoiceMode) {
+      this.el.selVoiceMode.value = this.settings.voiceMode || 'open';
+    }
+    if (this.el.rngVoiceVolume && this.el.lblVoiceVolVal) {
+      const vv = Math.round(
+        (Number.isFinite(Number(this.settings.voiceVolume)) ? Number(this.settings.voiceVolume) : 1.0) * 100
+      );
+      this.el.rngVoiceVolume.value = String(vv);
+      this.el.lblVoiceVolVal.textContent = String(vv);
     }
   }
 
@@ -1045,20 +1124,6 @@ export class UIManager {
     if (onClick) cell.addEventListener('click', onClick);
     if (onDblClick) {
       cell.addEventListener('dblclick', onDblClick);
-      let lastTapTime = 0;
-      cell.addEventListener(
-        'touchend',
-        () => {
-          const now = performance.now();
-          if (now - lastTapTime < 340) {
-            onDblClick();
-            lastTapTime = 0;
-          } else {
-            lastTapTime = now;
-          }
-        },
-        { passive: true }
-      );
     }
     return cell;
   }
@@ -1107,8 +1172,34 @@ export class UIManager {
     this.el.invWeightFill.style.width = `${wPct.toFixed(1)}%`;
     this.el.invWeightFill.classList.toggle('over', totalW >= inventory.maxWeight * 0.9);
 
+    const handleSlotDblClick = (zone, idx) => {
+      if (inventory.getSlot(zone, idx)) {
+        inventory.quickTransfer(zone, idx);
+        this.selectedInvSlot = null;
+        this.lastInvSlotTap = { zone: null, index: -1, time: 0 };
+        this.renderInventoryModal(inventory);
+      }
+    };
+
     const handleSlotClick = (zone, idx) => {
+      const now =
+        typeof performance !== 'undefined' && typeof performance.now === 'function'
+          ? performance.now()
+          : Date.now();
       const clicked = inventory.getSlot(zone, idx);
+
+      // Duplo toque seguro no mobile (mantido na instancia UIManager mesmo apos re-renderizar o DOM!)
+      if (
+        clicked &&
+        this.lastInvSlotTap.zone === zone &&
+        this.lastInvSlotTap.index === idx &&
+        now - this.lastInvSlotTap.time < 340
+      ) {
+        handleSlotDblClick(zone, idx);
+        return;
+      }
+      this.lastInvSlotTap = { zone, index: idx, time: now };
+
       if (
         this.selectedInvSlot &&
         (this.selectedInvSlot.zone !== zone || this.selectedInvSlot.index !== idx) &&
@@ -1122,14 +1213,6 @@ export class UIManager {
       }
       this.selectedInvSlot = clicked ? { zone, index: idx } : null;
       this.renderInventoryModal(inventory);
-    };
-
-    const handleSlotDblClick = (zone, idx) => {
-      if (inventory.getSlot(zone, idx)) {
-        inventory.quickTransfer(zone, idx);
-        this.selectedInvSlot = null;
-        this.renderInventoryModal(inventory);
-      }
     };
 
     this.el.invHotbarGrid.innerHTML = '';
@@ -1198,12 +1281,12 @@ export class UIManager {
 
   showCredits() {
     this.hideAllModals();
-    this.el.infoTag.textContent = 'ARQUIVO TÉCNICO // BUILD 1.5.3 (EDIÇÃO MOBILE 2-DEDOS + HUD CUSTOMIZÁVEL + LUNETA MIL-DOT)';
+    this.el.infoTag.textContent = 'ARQUIVO TÉCNICO // BUILD 1.6.0 (VOZ 3D POR PROXIMIDADE + EDIÇÃO MOBILE 2-DEDOS)';
     this.el.infoTitle.textContent = 'NOITE NA MATA — BODYCAM PS2';
     this.el.infoBody.innerHTML =
       `<div><strong>Engine 3D:</strong> Three.js + Cannon-es Ragdoll + GLSL Bodycam Fisheye/IR Pipeline</div>` +
-      `<div><strong>Áudio &amp; Dublagem PT-BR:</strong> 83 bancos reais (6 loops contínuos, 55 SFX táticos/terror, Rádio Militar 142.8 MHz e Dra. Helena com vozes PT-BR nativas realistas, Sargento Elias 3D no sótão e Operador Bodycam 100% silencioso)</div>` +
-      `<div><strong>Edição v1.5.3 (Mobile &amp; Desktop):</strong> Analógico virtual flutuante com Auto-Sprint, HUD ergonômica para 2 dedos (mirar arrastando enquanto atira/carrega golpe), Editor Interativo de HUD (posição, tamanho, opacidade e presets), Tela Cheia &amp; adaptação dinâmica de resolução mobile, Luneta Mil-Dot 2.5x–6.0x e Tornado F4.</div>`;
+      `<div><strong>Áudio &amp; Voz 3D por Proximidade:</strong> 85 bancos reais ElevenLabs + Chat de Voz Co-op WebRTC com áudio espacial HRTF 3D (atenuação por distância 0–34m e abafamento acústico através de paredes e porão)</div>` +
+      `<div><strong>Edição v1.6.0 (Mobile &amp; Desktop):</strong> Reconciliação anti-travamento multi-toque, Analógico flutuante com Auto-Sprint, HUD ergonômica para 2 dedos, Editor Interativo de HUD, Tela Cheia, Luneta Mil-Dot 2.5x–6.0x e Tornado F4.</div>`;
     this.el.infoModal.classList.remove('hidden');
   }
 

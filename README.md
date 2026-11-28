@@ -1,4 +1,4 @@
-# NOITE NA MATA — BODYCAM SURVIVAL HORROR (PS2 EDITION) `v1.1.0`
+# NOITE NA MATA — BODYCAM SURVIVAL HORROR (PS2 EDITION) `v1.6.0`
 
 Jogo 3D de terror e sobrevivência em primeira pessoa para navegador (**WebGL / Three.js + Física Ragdoll Cannon-es + Co-op Online Socket.IO**), combinando **estética low-poly de PlayStation 2** (texturas pixeladas procedurais `nearest-neighbor`, neblina densa, scanlines CRT) com **imersão claustrofóbica de câmera corporal (Bodycam AXON)** (distorção fisheye barrel, aberração cromática, ruído VHS, glitch de impacto e Visão Noturna Infravermelha `[N]`).
 
@@ -6,7 +6,7 @@ Jogo 3D de terror e sobrevivência em primeira pessoa para navegador (**WebGL / 
 
 ## Sumário
 
-1. [Destaques da Edição Completa `v1.1.0` (100% GDD + Co-op Total)](#1-destaques-da-edição-completa-v110-100-gdd--co-op-total)
+1. [Destaques da Edição Completa `v1.6.0` (100% GDD + Co-op Total)](#1-destaques-da-edição-completa-v160-100-gdd--co-op-total)
 2. [Como Instalar e Rodar Localmente](#2-como-instalar-e-rodar-localmente)
 3. [Como Fazer Deploy (Produção / Nuvem)](#3-como-fazer-deploy-produção--nuvem)
 4. [Controles do Jogo](#4-controles-do-jogo)
@@ -16,8 +16,14 @@ Jogo 3D de terror e sobrevivência em primeira pessoa para navegador (**WebGL / 
 
 ---
 
-## 1. Destaques da Edição Completa `v1.1.0` (100% GDD + Co-op Total)
+## 1. Destaques da Edição Completa `v1.6.0` (100% GDD + Co-op Total)
 
+- **Voz 3D por Proximidade no Co-op (`v1.6.0`):**
+  - Chat de voz WebRTC com atenuação por distância, abafamento através de paredes/porão e relay de sinalização + estado de fala pelo servidor.
+  - Botão **🎙 ATIVAR VOZ 3D** no lobby; escuta posicional funciona mesmo com o microfone bloqueado.
+- **Correções da Edição Mobile (`v1.6.0`):**
+  - Fim do travamento ao abrir/fechar o inventário ou quando o sistema operacional perde o `touchend` (touch identifiers órfãos).
+  - Viewmodel de 1ª pessoa (braço + item equipado) some corretamente ao voltar para o Menu Principal ou para o Lobby Co-op.
 - **Física de Colisões Orientadas (OBB) & Hitboxes Completas (`v1.1.0`):**
   - Sistema híbrido **AABB + OBB rotacionado + Cilindros** para jogador, ragdolls Cannon-es, projéteis e malha de navegação `NavGrid` dos zumbis.
   - Colisores dinâmicos nas **janelas** (folha superior fixa sempre sólida; folha inferior bloqueia quando fechada ou barricada e libera passagem agachada quando aberta) e **folhas de porta orientadas (OBB)** sem caixas fantasmas diagonais.
@@ -152,6 +158,8 @@ zombie-survival/
 │       ├── postfx.js         # Pipeline GLSL Bodycam (fisheye, aberração cromática, grão VHS, IR noturno)
 │       ├── audio.js          # Sintetizador Web Audio API 100% procedural e posicional 3D
 │       ├── network.js        # Cliente Socket.IO Co-op, interpolação de aliados 3D, revive, FF e placar
+│       ├── mobile.js         # Controles touch, analógico virtual, presets de HUD e tela cheia
+│       ├── voice.js          # Voz 3D por proximidade (WebRTC) com atenuação por distância/paredes
 │       └── ui.js             # Gerenciador de HUD diegético, inventário, abas [K], loading e placar
 └── tests/                    # Testes automatizados (Node test runner + JSDOM + Socket.IO)
 ```

@@ -117,12 +117,16 @@ export const DEFAULT_SETTINGS = {
   touchInvertY: false,
   mobileFloatingStick: true,
   mobileAutoSprint: true,
-  mobileAimAssistFire: true
+  mobileAimAssistFire: true,
+  voiceMode: 'open',
+  voiceVolume: 1.0
 };
 
 export function loadSettings() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const store = typeof localStorage !== 'undefined' ? localStorage : (typeof window !== 'undefined' ? window.localStorage : null);
+    if (!store) return { ...DEFAULT_SETTINGS };
+    const raw = store.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw);
     return { ...DEFAULT_SETTINGS, ...parsed };
@@ -133,7 +137,8 @@ export function loadSettings() {
 
 export function saveSettings(settings) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    const store = typeof localStorage !== 'undefined' ? localStorage : (typeof window !== 'undefined' ? window.localStorage : null);
+    if (store) store.setItem(STORAGE_KEY, JSON.stringify(settings));
   } catch (_err) {
     // Continua normalmente caso localStorage esteja restrito
   }

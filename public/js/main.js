@@ -1,20 +1,20 @@
 import * as THREE from 'three';
-import { CONFIG, loadSettings } from './config.js?v=1.5.3';
-import { SeededRNG, createPS2TextureLibrary, CollisionSystem } from './utils.js?v=1.5.3';
-import { ITEMS, applyOperativeSkinToHands } from './items.js?v=1.5.3';
-import { InventorySystem } from './inventory.js?v=1.5.3';
-import { LootManager } from './loot.js?v=1.5.3';
-import { CabinWorld } from './world.js?v=1.5.3';
-import { ForestEnvironment } from './environment.js?v=1.5.3';
-import { PlayerController } from './player.js?v=1.5.3';
-import { ZombieManager } from './zombies.js?v=1.5.3';
-import { CombatSystem } from './combat.js?v=1.5.3';
-import { UIManager } from './ui.js?v=1.5.3';
-import { GameAudio } from './audio.js?v=1.5.3';
-import { BodycamPostFX } from './postfx.js?v=1.5.3';
-import { NetworkManager } from './network.js?v=1.5.3';
-import { DIFFICULTIES, ACHIEVEMENTS, STORY_META, ProgressionSystem } from './progression.js?v=1.5.3';
-import { MobileTouchController } from './mobile.js?v=1.5.3';
+import { CONFIG, loadSettings } from './config.js?v=1.6.0';
+import { SeededRNG, createPS2TextureLibrary, CollisionSystem } from './utils.js?v=1.6.0';
+import { ITEMS, applyOperativeSkinToHands } from './items.js?v=1.6.0';
+import { InventorySystem } from './inventory.js?v=1.6.0';
+import { LootManager } from './loot.js?v=1.6.0';
+import { CabinWorld } from './world.js?v=1.6.0';
+import { ForestEnvironment } from './environment.js?v=1.6.0';
+import { PlayerController } from './player.js?v=1.6.0';
+import { ZombieManager } from './zombies.js?v=1.6.0';
+import { CombatSystem } from './combat.js?v=1.6.0';
+import { UIManager } from './ui.js?v=1.6.0';
+import { GameAudio } from './audio.js?v=1.6.0';
+import { BodycamPostFX } from './postfx.js?v=1.6.0';
+import { NetworkManager } from './network.js?v=1.6.0';
+import { DIFFICULTIES, ACHIEVEMENTS, STORY_META, ProgressionSystem } from './progression.js?v=1.6.0';
+import { MobileTouchController } from './mobile.js?v=1.6.0';
 
 class ZombieSurvivalGame {
   constructor() {
@@ -216,8 +216,12 @@ class ZombieSurvivalGame {
   onInventoryChanged() {
     if (this.player) {
       this.player.isOverweight = this.inventory.isOverweight();
-      const active = this.inventory.getActiveItem();
-      this.player.syncEquippedViewmodel(active ? active.itemId : null);
+      if (this.state === 'PLAYING' || this.state === 'PAUSED') {
+        const active = this.inventory.getActiveItem();
+        this.player.syncEquippedViewmodel(active ? active.itemId : null);
+      } else {
+        this.player.clearViewmodelState();
+      }
     }
     if (this.ui) {
       this.ui.renderHUDHotbar(this.inventory);
@@ -1578,8 +1582,30 @@ class ZombieSurvivalGame {
     };
   }
 
+  hasBlockingGameplayModalOpen() {
+    const u = this.ui?.el;
+    if (!u) return false;
+    const isVisible = (el) => Boolean(el && !el.classList.contains('hidden'));
+    return (
+      isVisible(u.inventoryModal) ||
+      isVisible(u.skillsModal) ||
+      isVisible(u.loreReaderModal) ||
+      isVisible(u.storyFinaleModal) ||
+      isVisible(u.multiplayerModal) ||
+      isVisible(u.pauseMenu) ||
+      isVisible(u.settingsModal) ||
+      isVisible(u.controlsModal) ||
+      isVisible(u.infoModal) ||
+      isVisible(u.goreModal) ||
+      isVisible(u.dawnScreen) ||
+      isVisible(u.deathScreen) ||
+      Boolean(this.mobile?.isEditingHud)
+    );
+  }
+
   openSubModalFromGame(kind, payload = null) {
     if (this.state !== 'PLAYING' || this.player.isDead) return;
+    if (this.mobile) this.mobile.resetAllTouches();
     this.modalOverlayOpen = true;
     this.player.inventoryOpen = true;
     this.wasLockedDuringPlay = false;
@@ -1597,11 +1623,15 @@ class ZombieSurvivalGame {
   }
 
   closeSubModalToGame() {
+    if (this.mobile) this.mobile.resetAllTouches();
     this.modalOverlayOpen = false;
     if (this.player) this.player.inventoryOpen = false;
     this.ui.showGameplayHUD();
     if (this.state === 'PLAYING' && this.player && !this.player.isDead) {
-      this.player.requestLock();
+      this.player.enabled = true;
+      if (!this.mobile?.isActive) {
+        this.player.requestLock();
+      }
     }
   }
 
@@ -1610,6 +1640,7 @@ class ZombieSurvivalGame {
       this.mobile.syncMobileMode();
       this.mobile.syncFullscreenButtons();
     }
+    this.network?.voice?.onSettingsChanged?.();
     const preset = this.getPreset();
     if (this.camera) {
       this.camera.fov = this.settings.fov || 76;
@@ -1648,19 +1679,26 @@ class ZombieSurvivalGame {
   openInventory() {
     if (this.state !== 'PLAYING' || this.player.inventoryOpen || this.player.isDead) return;
     if (this.mobile) this.mobile.resetAllTouches();
+    this.player.keys.clear();
+    this.player.isPrimaryMouseDown = false;
     this.player.inventoryOpen = true;
+    this.modalOverlayOpen = false;
     this.wasLockedDuringPlay = false;
     this.player.unlockPointer();
     this.ui.showInventoryModal(this.inventory);
   }
 
   closeInventory() {
-    if (!this.player || !this.player.inventoryOpen) return;
+    if (!this.player) return;
+    if (this.mobile) this.mobile.resetAllTouches();
     this.modalOverlayOpen = false;
     this.player.inventoryOpen = false;
     this.ui.showGameplayHUD();
     if (this.state === 'PLAYING' && !this.player.isDead) {
-      this.player.requestLock();
+      this.player.enabled = true;
+      if (!this.mobile?.isActive) {
+        this.player.requestLock();
+      }
     }
   }
 
@@ -1859,10 +1897,17 @@ class ZombieSurvivalGame {
     this.audio.setPlaying(false);
     this.state = 'MENU';
     this.modalOverlayOpen = false;
+    this.scoreboardOpen = false;
+    this.ui.setScoreboardVisible?.(false);
     this.player.enabled = false;
     this.player.inventoryOpen = false;
+    this.player.clearViewmodelState();
+    this.inventory.reset();
     this.wasLockedDuringPlay = false;
     if (this.ui.el.damageOverlay) this.ui.el.damageOverlay.style.opacity = '0';
+    if (this.ui.el.rifleScopeOverlay) this.ui.el.rifleScopeOverlay.classList.add('hidden');
+    if (this.ui.el.crosshair) this.ui.el.crosshair.classList.remove('hidden');
+    document.getElementById('ir-vision-overlay')?.classList.add('hidden');
     this.player.unlockPointer();
     this.ui.showMainMenu();
   }
@@ -1900,7 +1945,23 @@ class ZombieSurvivalGame {
     const instFps = 1 / Math.max(0.0005, rawDt);
     this.fpsSmooth = this.fpsSmooth * 0.92 + instFps * 0.08;
 
+    // Garante que o braco/arma em 1a pessoa NUNCA apareca no Menu Principal, Lobby Co-op, Amanhecer ou Game Over!
+    if (this.player) {
+      this.player.setFirstPersonVisible(this.state === 'PLAYING' || this.state === 'PAUSED');
+    }
+
     if (this.state === 'PLAYING') {
+      // Auto-recuperacao contra qualquer dessincronia de estado de modal no celular/PC:
+      // se nenhum modal bloqueante estiver visivel no DOM, garante controles 100% destravados!
+      if (!this.player.isDead && !this.hasBlockingGameplayModalOpen()) {
+        if (this.player.inventoryOpen) this.player.inventoryOpen = false;
+        if (this.modalOverlayOpen) this.modalOverlayOpen = false;
+        if (!this.player.enabled) this.player.enabled = true;
+        if (this.ui?.el?.hud?.classList.contains('hidden')) {
+          this.ui.el.hud.classList.remove('hidden');
+        }
+      }
+
       let combinedInteractables = this.cabin.interactables;
       if (this.environment?.interactables?.length > 0) {
         combinedInteractables = combinedInteractables.concat(this.environment.interactables);
@@ -2029,6 +2090,9 @@ class ZombieSurvivalGame {
       }
       this.cabin.update(dt, true, 0.25);
       if (this.loot) this.loot.update(dt);
+      if (this.network?.room) {
+        this.network.voice?.update?.(dt);
+      }
     }
 
     this.bloodCameraTime = Math.max(0, this.bloodCameraTime - dt);

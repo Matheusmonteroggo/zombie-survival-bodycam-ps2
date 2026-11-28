@@ -1,6 +1,6 @@
-import { clamp } from './utils.js?v=1.5.3';
-import { ITEMS } from './items.js?v=1.5.3';
-import { saveSettings } from './config.js?v=1.5.3';
+import { clamp } from './utils.js?v=1.6.0';
+import { ITEMS } from './items.js?v=1.6.0';
+import { saveSettings } from './config.js?v=1.6.0';
 
 export const MOBILE_HUD_STORAGE_KEY = 'bodycam_ps2_mobile_hud_v1';
 
@@ -213,6 +213,7 @@ export class MobileTouchController {
     this.interactTouchId = null;
     this.removeTouchId = null;
     this.breathTouchId = null;
+    this.voicePttTouchId = null;
 
     // Estado de arraste no Editor de HUD
     this.dragState = null;
@@ -272,6 +273,7 @@ export class MobileTouchController {
       btnPerks: document.getElementById('mob-btn-perks'),
       btnCoopBoard: document.getElementById('mob-btn-coop-board'),
       btnCoopChat: document.getElementById('mob-btn-coop-chat'),
+      btnVoice: document.getElementById('mob-btn-voice'),
       btnSkipDay: document.getElementById('mob-btn-skip-day'),
       btnOpenHudEditor: document.getElementById('mob-btn-hud-editor'),
       btnFullscreenHud: document.getElementById('mob-btn-fullscreen'),
@@ -497,21 +499,155 @@ export class MobileTouchController {
     }
   }
 
+  hasAnyTrackedTouch() {
+    return (
+      this.joyTouchId !== null ||
+      this.lookTouchId !== null ||
+      this.fireTouchId !== null ||
+      this.interactTouchId !== null ||
+      this.removeTouchId !== null ||
+      this.breathTouchId !== null ||
+      this.voicePttTouchId !== null
+    );
+  }
+
+  isTouchIdClaimed(id) {
+    if (id === null || id === undefined) return false;
+    return (
+      id === this.joyTouchId ||
+      id === this.lookTouchId ||
+      id === this.fireTouchId ||
+      id === this.interactTouchId ||
+      id === this.removeTouchId ||
+      id === this.breathTouchId ||
+      id === this.voicePttTouchId
+    );
+  }
+
+  pickUnclaimedTouch(e) {
+    const pools = [e?.targetTouches, e?.changedTouches];
+    for (const list of pools) {
+      if (!list || typeof list.length !== 'number') continue;
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        if (t && !this.isTouchIdClaimed(t.identifier)) {
+          return t;
+        }
+      }
+    }
+    return e?.changedTouches?.[0] || null;
+  }
+
+  // Reconcilia os identificadores rastreados contra a lista real de dedos ativos na tela (e.touches):
+  // elimina 100% qualquer travamento de analogico/camera se o Android/iOS engolir um touchend!
+  reconcileActiveTouches(touchList) {
+    if (!touchList || typeof touchList.length !== 'number') return;
+    if (touchList.length === 0) {
+      if (this.hasAnyTrackedTouch()) {
+        this.resetAllTouches();
+      }
+      return;
+    }
+
+    const liveIds = new Set();
+    for (let i = 0; i < touchList.length; i++) {
+      const t = touchList[i];
+      if (t && t.identifier !== undefined) {
+        liveIds.add(t.identifier);
+      }
+    }
+
+    if (this.joyTouchId !== null && !liveIds.has(this.joyTouchId)) {
+      this.releaseJoystick();
+    }
+    if (this.lookTouchId !== null && !liveIds.has(this.lookTouchId)) {
+      this.lookTouchId = null;
+    }
+    if (this.fireTouchId !== null && !liveIds.has(this.fireTouchId)) {
+      this.fireTouchId = null;
+      this.el.btnFire?.classList.remove('pressed');
+      this.game?.player?.endPrimaryTouch();
+    }
+    if (this.interactTouchId !== null && !liveIds.has(this.interactTouchId)) {
+      this.interactTouchId = null;
+      this.el.btnInteract?.classList.remove('pressed');
+      this.game?.player?.endInteractTouch();
+    }
+    if (this.removeTouchId !== null && !liveIds.has(this.removeTouchId)) {
+      this.removeTouchId = null;
+      this.el.btnRemovePlank?.classList.remove('pressed');
+      this.game?.player?.endRemovePlankTouch();
+    }
+    if (this.breathTouchId !== null && !liveIds.has(this.breathTouchId)) {
+      this.breathTouchId = null;
+      this.el.btnScopeBreath?.classList.remove('active');
+      this.game?.player?.setHoldBreathTouch(false);
+    }
+    if (this.voicePttTouchId !== null && !liveIds.has(this.voicePttTouchId)) {
+      this.voicePttTouchId = null;
+      this.game?.network?.voice?.endPushToTalk?.();
+    }
+  }
+
   bindEvents() {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
-    // Primeiro toque na tela: desbloqueia WebAudio imediatamente e ativa modo Auto Touch!
+    // Watchdog em fase de captura ANTES de todos os controles: purga toques orfaos instantaneamente!
     window.addEventListener(
       'touchstart',
-      () => {
+      (e) => {
+        this.reconcileActiveTouches(e.touches);
         if (this.game?.audio) this.game.audio.unlock();
         if (!this.isActive && (this.game?.settings?.mobileMode || 'auto') === 'auto') {
           this.syncMobileMode(true);
           this.game?.handleResize?.();
         }
       },
-      { passive: true }
+      { passive: true, capture: true }
     );
+
+    window.addEventListener(
+      'touchmove',
+      (e) => {
+        this.reconcileActiveTouches(e.touches);
+      },
+      { passive: true, capture: true }
+    );
+
+    window.addEventListener(
+      'touchend',
+      (e) => {
+        if (e.touches && e.touches.length === 0) {
+          // Agenda apos os handlers especificos de touchend (interagir curto / golpe carregado)
+          setTimeout(() => {
+            if (this.hasAnyTrackedTouch()) this.resetAllTouches();
+          }, 0);
+        } else {
+          this.reconcileActiveTouches(e.touches);
+        }
+      },
+      { passive: true, capture: true }
+    );
+
+    window.addEventListener(
+      'touchcancel',
+      (e) => {
+        if (!e.touches || e.touches.length === 0) {
+          this.resetAllTouches();
+        } else {
+          this.reconcileActiveTouches(e.touches);
+        }
+      },
+      { passive: true, capture: true }
+    );
+
+    window.addEventListener('blur', () => this.resetAllTouches());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.resetAllTouches();
+    });
+    window.addEventListener('contextmenu', () => {
+      if (this.isActive) this.resetAllTouches();
+    });
 
     const onViewportChange = () => {
       this.syncViewportMetrics();
@@ -519,9 +655,18 @@ export class MobileTouchController {
       this.game?.handleResize?.();
     };
     window.addEventListener('resize', onViewportChange);
-    window.addEventListener('orientationchange', () => setTimeout(onViewportChange, 90));
-    document.addEventListener('fullscreenchange', onViewportChange);
-    document.addEventListener('webkitfullscreenchange', onViewportChange);
+    window.addEventListener('orientationchange', () => {
+      this.resetAllTouches();
+      setTimeout(onViewportChange, 90);
+    });
+    document.addEventListener('fullscreenchange', () => {
+      this.resetAllTouches();
+      onViewportChange();
+    });
+    document.addEventListener('webkitfullscreenchange', () => {
+      this.resetAllTouches();
+      onViewportChange();
+    });
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', onViewportChange);
       window.visualViewport.addEventListener('scroll', onViewportChange);
@@ -582,10 +727,12 @@ export class MobileTouchController {
 
     const handleStart = (e) => {
       if (this.isEditingHud) return;
+      this.reconcileActiveTouches(e.touches);
       if (!this.canProcessGameplayTouch() || this.joyTouchId !== null) return;
-      const touch = e.changedTouches[0];
+      const touch = this.pickUnclaimedTouch(e);
       if (!touch) return;
       e.preventDefault();
+      e.stopPropagation();
 
       this.joyTouchId = touch.identifier;
       const rect = this.el.joyRing ? this.el.joyRing.getBoundingClientRect() : joyWidget.getBoundingClientRect();
@@ -691,9 +838,11 @@ export class MobileTouchController {
     pad.addEventListener(
       'touchstart',
       (e) => {
-        if (this.isEditingHud || !this.canProcessGameplayTouch()) return;
+        if (this.isEditingHud) return;
+        this.reconcileActiveTouches(e.touches);
+        if (!this.canProcessGameplayTouch()) return;
         if (this.lookTouchId !== null) return;
-        const t = e.changedTouches[0];
+        const t = this.pickUnclaimedTouch(e);
         if (!t) return;
         e.preventDefault();
         this.lookTouchId = t.identifier;
@@ -750,8 +899,9 @@ export class MobileTouchController {
         'touchstart',
         (e) => {
           if (this.isEditingHud) return;
+          this.reconcileActiveTouches(e.touches);
           if (!this.canProcessGameplayTouch() || this.fireTouchId !== null) return;
-          const t = e.changedTouches[0];
+          const t = this.pickUnclaimedTouch(e);
           if (!t) return;
           e.preventDefault();
           e.stopPropagation();
@@ -948,8 +1098,28 @@ export class MobileTouchController {
   bindUtilityButtons() {
     const bindUtil = (btn, fn) => {
       if (!btn) return;
+      let lastTouchFireMs = 0;
+      btn.addEventListener(
+        'touchend',
+        (e) => {
+          if (this.isEditingHud) return;
+          e.preventDefault();
+          e.stopPropagation();
+          lastTouchFireMs =
+            typeof performance !== 'undefined' && typeof performance.now === 'function'
+              ? performance.now()
+              : Date.now();
+          fn();
+        },
+        { passive: false }
+      );
       btn.addEventListener('click', (e) => {
         if (this.isEditingHud) return;
+        const now =
+          typeof performance !== 'undefined' && typeof performance.now === 'function'
+            ? performance.now()
+            : Date.now();
+        if (now - lastTouchFireMs < 350) return;
         e.stopPropagation();
         fn();
       });
@@ -988,6 +1158,66 @@ export class MobileTouchController {
         document.getElementById('mp-chat-open')?.click();
       }
     });
+
+    // Botao de Voz 3D Mobile: suporta Toque (Voz Aberta) e Segurar p/ Falar (PTT)!
+    if (this.el.btnVoice) {
+      let lastVoiceTouchMs = 0;
+      this.el.btnVoice.addEventListener(
+        'touchstart',
+        (e) => {
+          if (this.isEditingHud || !this.game?.network?.active) return;
+          const voice = this.game.network.voice;
+          if (!voice) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (voice.mode === 'ptt') {
+            const t = this.pickUnclaimedTouch(e);
+            if (t) {
+              this.voicePttTouchId = t.identifier;
+              voice.startPushToTalk();
+            }
+          }
+        },
+        { passive: false }
+      );
+      const endVoiceTouch = (e) => {
+        if (this.isEditingHud) return;
+        const voice = this.game?.network?.voice;
+        if (!voice) return;
+        if (this.voicePttTouchId !== null) {
+          for (let i = 0; i < (e.changedTouches?.length || 0); i++) {
+            if (e.changedTouches[i].identifier === this.voicePttTouchId) {
+              this.voicePttTouchId = null;
+              voice.endPushToTalk();
+              break;
+            }
+          }
+          return;
+        }
+        if (e.type === 'touchend' && e.currentTarget === this.el.btnVoice && voice.mode !== 'ptt') {
+          e.preventDefault();
+          e.stopPropagation();
+          lastVoiceTouchMs =
+            typeof performance !== 'undefined' && typeof performance.now === 'function'
+              ? performance.now()
+              : Date.now();
+          voice.toggleMicrophone();
+        }
+      };
+      this.el.btnVoice.addEventListener('touchend', endVoiceTouch, { passive: false });
+      window.addEventListener('touchend', endVoiceTouch, { passive: true });
+      window.addEventListener('touchcancel', endVoiceTouch, { passive: true });
+      this.el.btnVoice.addEventListener('click', (e) => {
+        if (this.isEditingHud || !this.game?.network?.active) return;
+        const now =
+          typeof performance !== 'undefined' && typeof performance.now === 'function'
+            ? performance.now()
+            : Date.now();
+        if (now - lastVoiceTouchMs < 350) return;
+        e.stopPropagation();
+        this.game.network.voice?.toggleMicrophone?.();
+      });
+    }
     bindUtil(this.el.btnSkipDay, () => {
       if (this.canProcessGameplayTouch()) {
         this.game.trySkipDay();
@@ -1252,6 +1482,10 @@ export class MobileTouchController {
     this.interactTouchId = null;
     this.removeTouchId = null;
     this.breathTouchId = null;
+    if (this.voicePttTouchId !== null) {
+      this.voicePttTouchId = null;
+      this.game?.network?.voice?.endPushToTalk?.();
+    }
     this.el.btnFire?.classList.remove('pressed');
     this.el.btnInteract?.classList.remove('pressed');
     this.el.btnRemovePlank?.classList.remove('pressed');
@@ -1263,6 +1497,9 @@ export class MobileTouchController {
 
   updateHUD() {
     if (!this.isActive && !this.isEditingHud) return;
+    if (!this.canProcessGameplayTouch() && this.hasAnyTrackedTouch()) {
+      this.resetAllTouches();
+    }
     const g = this.game;
     const p = g?.player;
     const inv = g?.inventory;
@@ -1415,5 +1652,6 @@ export class MobileTouchController {
     const isCoop = Boolean(g.network?.active);
     if (this.el.btnCoopBoard) this.el.btnCoopBoard.classList.toggle('hidden', !isCoop);
     if (this.el.btnCoopChat) this.el.btnCoopChat.classList.toggle('hidden', !isCoop);
+    if (this.el.btnVoice) this.el.btnVoice.classList.toggle('hidden', !isCoop);
   }
 }

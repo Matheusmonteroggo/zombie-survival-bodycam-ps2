@@ -69,7 +69,9 @@ function installRooms(io) {
       revives: p.revives || 0,
       downed: !!p.downed,
       dead: !!p.dead,
-      ping: p.ping || 0
+      ping: p.ping || 0,
+      voiceMuted: p.voiceMuted !== false,
+      voiceSpeaking: !!p.voiceSpeaking
     }))
   });
   const broadcast = (room) => io.to(room.code).emit('room:update', publicRoom(room));
@@ -143,6 +145,8 @@ function installRooms(io) {
       downed: false,
       dead: false,
       ping: 0,
+      voiceMuted: true,
+      voiceSpeaking: false,
       socket,
       token: token(),
       last: {}
@@ -732,6 +736,62 @@ function installRooms(io) {
       room.objects.set(objKey, safe);
       ack(cb, { ok: true, rev: nextRev });
       socket.to(room.code).emit('game:object', safe);
+    });
+
+    // Sinalizacao WebRTC ponto-a-ponto para Chat de Voz 3D por Proximidade (restrita a membros da mesma sala)
+    socket.on('voice:signal', (data = {}, cb) => {
+      const { room, p } = get(socket);
+      if (!p || !data || typeof data !== 'object' || !allowBurst(p, 'voiceSig', 120, 2000)) {
+        return ack(cb, { ok: false });
+      }
+      const targetId = cleanId(data.targetId, 32);
+      const type = cleanId(data.type, 16);
+      if (!targetId || targetId === p.id || !['offer', 'answer', 'ice', 'hello', 'bye'].includes(type)) {
+        return ack(cb, { ok: false });
+      }
+      const target = room.players.get(targetId);
+      if (!target || !target.socket) {
+        return ack(cb, { ok: false });
+      }
+      const out = { fromId: p.id, type };
+      if ((type === 'offer' || type === 'answer') && data.sdp && typeof data.sdp === 'object') {
+        const sdpType = cleanId(data.sdp.type, 16);
+        const sdpStr = String(data.sdp.sdp || '');
+        if (!['offer', 'answer'].includes(sdpType) || sdpStr.length > 24000) {
+          return ack(cb, { ok: false });
+        }
+        out.sdp = { type: sdpType, sdp: sdpStr };
+      } else if (type === 'ice' && data.candidate && typeof data.candidate === 'object') {
+        const candStr = String(data.candidate.candidate || '');
+        if (candStr.length > 2048) return ack(cb, { ok: false });
+        out.candidate = {
+          candidate: candStr,
+          sdpMid: data.candidate.sdpMid != null ? String(data.candidate.sdpMid).slice(0, 32) : null,
+          sdpMLineIndex: Number.isInteger(data.candidate.sdpMLineIndex)
+            ? data.candidate.sdpMLineIndex
+            : null,
+          usernameFragment:
+            data.candidate.usernameFragment != null
+              ? String(data.candidate.usernameFragment).slice(0, 64)
+              : undefined
+        };
+      }
+      target.socket.emit('voice:signal', out);
+      ack(cb, { ok: true });
+    });
+
+    socket.on('voice:state', (data = {}) => {
+      const { room, p } = get(socket);
+      if (!p || !data || typeof data !== 'object' || !allowBurst(p, 'voiceState', 24, 1000)) {
+        return;
+      }
+      p.voiceMuted = Boolean(data.muted);
+      p.voiceSpeaking = !p.voiceMuted && Boolean(data.speaking);
+      socket.to(room.code).emit('voice:state', {
+        id: p.id,
+        muted: p.voiceMuted,
+        speaking: p.voiceSpeaking
+      });
     });
 
     socket.on('disconnect', () => leave(socket));
