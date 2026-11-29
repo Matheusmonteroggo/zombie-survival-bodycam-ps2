@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>NOITE NA MATA — BODYCAM SURVIVAL PS2</title>
-  <link rel="stylesheet" href="./style.css?v=1.6.1" />
+  <link rel="stylesheet" href="./style.css?v=1.6.2" />
   <script type="importmap">
     {
       "imports": {
@@ -419,7 +419,10 @@
             <span id="mob-editor-coords" class="mob-editor-coords">X 85% · Y 71%</span>
           </div>
         </div>
-        <button id="btn-mob-editor-collapse" type="button" class="mob-mini-pill">▲ RECOLHER</button>
+        <div class="mob-editor-header-actions">
+          <button id="btn-mob-editor-close" type="button" class="mob-mini-pill danger" aria-label="Fechar editor">✕</button>
+          <button id="btn-mob-editor-collapse" type="button" class="mob-mini-pill">▲ RECOLHER</button>
+        </div>
       </div>
 
       <div class="mob-editor-body">
@@ -615,7 +618,7 @@
     </div>
 
     <div class="title-left-column">
-      <div class="brand-kicker">AXON TACTICAL ARCHIVE // BUILD 1.6.1</div>
+      <div class="brand-kicker">AXON TACTICAL ARCHIVE // BUILD 1.6.2</div>
       <h1 id="menu-title" class="horror-logo">NOITE NA MATA</h1>
       <p id="menu-subtitle" class="horror-subtitle">BODYCAM SURVIVAL HORROR // PS2 EDITION</p>
 
@@ -726,6 +729,7 @@
         <button id="mp-back" class="game-btn">VOLTAR</button>
       </div>
     </div>
+    <button id="mp-close" type="button" class="modal-close-fab hidden" aria-label="Fechar chat">✕</button>
   </div>
   <div id="mp-hud" class="hidden">
     <div id="mp-voice-speakers" class="voice-speakers-list" aria-live="off"></div>
@@ -909,6 +913,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="./js/main.js?v=1.6.1"></script>
+  <script type="module" src="./js/main.js?v=1.6.2"></script>
 </body>
 </html>

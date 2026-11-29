@@ -10,8 +10,8 @@
 param(
     [string]$SdkRoot = "",
     [string]$JdkHome = "",
-    [string]$Version = "1.6.1",
-    [int]$VersionCode = 160
+    [string]$Version = "1.6.2",
+    [int]$VersionCode = 162
 )
 
 $ErrorActionPreference = "Stop"

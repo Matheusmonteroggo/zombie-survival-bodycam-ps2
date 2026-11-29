@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { ZOMBIE_CLASSES } from './zombies.js?v=1.6.1';
-import { SKINS } from './progression.js?v=1.6.1';
-import { ITEMS, createItemMesh3D } from './items.js?v=1.6.1';
-import { ProximityVoiceManager } from './voice.js?v=1.6.1';
+import { ZOMBIE_CLASSES } from './zombies.js?v=1.6.2';
+import { SKINS } from './progression.js?v=1.6.2';
+import { ITEMS, createItemMesh3D } from './items.js?v=1.6.2';
+import { ProximityVoiceManager } from './voice.js?v=1.6.2';
 
 // Co-op completo replicado via servidor (v1.1.0):
 // Sala ate 8 jogadores, configuracoes de lobby do host, migracao automatica de host, reviver aliados, fogo amigo, placar [Tab] com ping,
@@ -47,6 +47,7 @@ export class NetworkManager {
       'chat-input',
       'chat-send',
       'back',
+      'close',
       'hud',
       'hud-log',
       'chat-open',
@@ -72,6 +73,9 @@ export class NetworkManager {
     this.el.enter.onclick = () => {
       if (this.room?.phase === 'playing') this.game.startNetworkGame();
     };
+    if (this.el.close) {
+      this.el.close.onclick = () => this.closeChat();
+    }
     this.el.back.onclick = () => {
       if (this.active) this.closeChat();
       else {
@@ -139,6 +143,8 @@ export class NetworkManager {
     }
     this.game.ui.hideAllModals();
     this.el.modal.classList.remove('hidden');
+    // O "X" flutuante so aparece no chat aberto DURANTE a partida (no lobby existe VOLTAR).
+    this.el.close?.classList.toggle('hidden', !this.active);
     this.status(this.room ? '' : 'Crie uma sala ou entre com o código de um amigo.');
     this.render();
     this.voice?.renderVoiceUI?.();
@@ -153,11 +159,14 @@ export class NetworkManager {
     this.game.player.enabled = false;
     this.game.player.unlockPointer?.();
     this.open();
-    this.el['chat-input'].focus();
+    // No celular NAO focar o campo automaticamente: o teclado sobe, encolhe a viewport
+    // e o jogador pode ficar preso sem conseguir fechar o chat nem voltar a andar.
+    if (!this.game.mobile?.isActive) this.el['chat-input'].focus();
   }
 
   closeChat() {
     this.el.modal.classList.add('hidden');
+    this.el.close?.classList.add('hidden');
     this.game.modalOverlayOpen = false;
     if (this.game.player) this.game.player.inventoryOpen = false;
     this.game.mobile?.resetAllTouches?.();
@@ -165,7 +174,7 @@ export class NetworkManager {
       this.game.ui.showGameplayHUD?.();
       if (!this.game.player.isDead) {
         this.game.player.enabled = true;
-        this.game.player.requestLock?.();
+        if (!this.game.mobile?.isActive) this.game.player.requestLock?.();
       }
     }
   }

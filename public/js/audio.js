@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp } from './utils.js?v=1.6.1';
+import { clamp } from './utils.js?v=1.6.2';
 
 export const ELEVENLABS_AUDIO_MANIFEST = {
   // 6 Camadas Contínuas de Ambiência (Seamless Loops)
@@ -139,12 +139,35 @@ export class GameAudio {
     return this.ctx;
   }
 
+  /**
+   * O Android/WebView pode fechar o AudioContext (pressao de memoria, segundo plano).
+   * Sem isso, cada `createBufferSource()`/`createGain()` lanca e derruba o frame.
+   * Recria no maximo a cada 2.5s e retorna false enquanto o novo contexto nao existe.
+   */
+  ensureLiveContext() {
+    if (this.ctx && this.ctx.state !== 'closed') return true;
+    if (!this.ctx) return false;
+    const now = Date.now();
+    if (now - (this.lastContextReviveAt || 0) < 2500) return false;
+    this.lastContextReviveAt = now;
+    this.ctx = null;
+    this.master = null;
+    this.limiter = null;
+    this.sfxBus = null;
+    this.ambientBus = null;
+    this.voiceBus = null;
+    try {
+      this.unlock().catch(() => {});
+    } catch (_err) {}
+    return false;
+  }
+
   async unlock() {
     const AudioCtx =
       typeof window !== 'undefined' ? window.AudioContext || window.webkitAudioContext : null;
     if (!AudioCtx) return;
 
-    if (!this.ctx) {
+    if (!this.ctx || this.ctx.state === 'closed') {
       this.ctx = new AudioCtx();
 
       this.master = this.ctx.createGain();
@@ -204,6 +227,10 @@ export class GameAudio {
   }
 
   setVolume() {
+    if (this.ctx && this.ctx.state === 'closed') {
+      this.ensureLiveContext();
+      return;
+    }
     if (!this.master || !this.ctx) return;
     const now = this.ctx.currentTime;
     const masterVol = this.settings.masterVolume ?? 0.8;
@@ -422,7 +449,7 @@ export class GameAudio {
         const idx = cursor++;
         const [key, url] = entries[idx];
         try {
-          const res = await fetch(`${url}?v=1.6.1`);
+          const res = await fetch(`${url}?v=1.6.2`);
           if (!res.ok) continue;
           const arr = await res.arrayBuffer();
           if (!arr || arr.byteLength < 256) continue;
@@ -606,6 +633,8 @@ export class GameAudio {
 
   // Reproduz dublagens reais em PT-BR (Rádio Militar 142.8 MHz com filtro walkie-talkie, Sargento Elias 3D, Player Bodycam e Fitas de Lore!)
   playVoice(voiceKey, opts = {}) {
+    if (!this.ensureLiveContext()) return false;
+    if (!this.ctx) return false;
     if (!this.ctx || !this.master) return false;
     const channel =
       opts.channel ||
@@ -629,7 +658,7 @@ export class GameAudio {
       // Se ainda estiver baixando o .mp3 na abertura, busca sob demanda e toca assim que decodificar!
       const url = ELEVENLABS_AUDIO_MANIFEST[voiceKey];
       if (url && typeof fetch === 'function' && typeof this.ctx.decodeAudioData === 'function') {
-        fetch(`${url}?v=1.6.1`)
+        fetch(`${url}?v=1.6.2`)
           .then((r) => (r.ok ? r.arrayBuffer() : null))
           .then((ab) => (ab ? this.ctx.decodeAudioData(ab.slice(0)) : null))
           .then((decoded) => {
@@ -764,6 +793,7 @@ export class GameAudio {
   }
 
   sound(kind, worldPos = null, detail = null) {
+    if (!this.ensureLiveContext()) return;
     if (!this.ctx || !this.master || (!this.playing && kind !== 'ui')) return;
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
 
@@ -1235,6 +1265,7 @@ export class GameAudio {
   // Suporta TANTO chamada posicional (dt, camera, zombies, isNight, hpRatio, isStorm, context)
   // QUANTO chamada com objeto extra (dt, camera, zombies, isNight, { playerHealth, isStorm, ... })
   update(dt, camera, zombies, isNight, arg5 = null, arg6 = false, arg7 = null) {
+    if (!this.ensureLiveContext()) return;
     if (!this.ctx || !this.playing || !camera) return;
 
     let hpRatio = 1.0;

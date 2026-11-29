@@ -741,7 +741,7 @@ function installRooms(io) {
     // Sinalizacao WebRTC ponto-a-ponto para Chat de Voz 3D por Proximidade (restrita a membros da mesma sala)
     socket.on('voice:signal', (data = {}, cb) => {
       const { room, p } = get(socket);
-      if (!p || !data || typeof data !== 'object' || !allowBurst(p, 'voiceSig', 120, 2000)) {
+      if (!p || !data || typeof data !== 'object' || !allowBurst(p, 'voiceSig', 240, 2000)) {
         return ack(cb, { ok: false });
       }
       const targetId = cleanId(data.targetId, 32);
@@ -761,20 +761,31 @@ function installRooms(io) {
           return ack(cb, { ok: false });
         }
         out.sdp = { type: sdpType, sdp: sdpStr };
-      } else if (type === 'ice' && data.candidate && typeof data.candidate === 'object') {
-        const candStr = String(data.candidate.candidate || '');
-        if (candStr.length > 2048) return ack(cb, { ok: false });
-        out.candidate = {
-          candidate: candStr,
-          sdpMid: data.candidate.sdpMid != null ? String(data.candidate.sdpMid).slice(0, 32) : null,
-          sdpMLineIndex: Number.isInteger(data.candidate.sdpMLineIndex)
-            ? data.candidate.sdpMLineIndex
-            : null,
-          usernameFragment:
-            data.candidate.usernameFragment != null
-              ? String(data.candidate.usernameFragment).slice(0, 64)
-              : undefined
-        };
+      } else if (type === 'ice') {
+        // Aceita tanto um candidato unico (clientes antigos) quanto um lote. O lote evita
+        // estourar o limite de mensagens em salas cheias (7 peers x ~15 candidatos) e reduz
+        // candidatos perdidos, que deixavam alguns pares sem conexao.
+        const raw = Array.isArray(data.candidates)
+          ? data.candidates
+          : data.candidate && typeof data.candidate === 'object'
+            ? [data.candidate]
+            : [];
+        const batch = [];
+        for (const c of raw.slice(0, 64)) {
+          if (!c || typeof c !== 'object') continue;
+          const candStr = String(c.candidate || '');
+          if (!candStr || candStr.length > 2048) continue;
+          batch.push({
+            candidate: candStr,
+            sdpMid: c.sdpMid != null ? String(c.sdpMid).slice(0, 32) : null,
+            sdpMLineIndex: Number.isInteger(c.sdpMLineIndex) ? c.sdpMLineIndex : null,
+            usernameFragment:
+              c.usernameFragment != null ? String(c.usernameFragment).slice(0, 64) : undefined
+          });
+        }
+        if (!batch.length) return ack(cb, { ok: false });
+        if (batch.length === 1) out.candidate = batch[0];
+        else out.candidates = batch;
       }
       target.socket.emit('voice:signal', out);
       ack(cb, { ok: true });

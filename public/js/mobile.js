@@ -1,6 +1,6 @@
-import { clamp } from './utils.js?v=1.6.1';
-import { ITEMS } from './items.js?v=1.6.1';
-import { saveSettings } from './config.js?v=1.6.1';
+import { clamp } from './utils.js?v=1.6.2';
+import { ITEMS } from './items.js?v=1.6.2';
+import { saveSettings } from './config.js?v=1.6.2';
 
 export const MOBILE_HUD_STORAGE_KEY = 'bodycam_ps2_mobile_hud_v1';
 
@@ -305,7 +305,8 @@ export class MobileTouchController {
       chkAutoSprint: document.getElementById('chk-mob-auto-sprint'),
       chkFireAim: document.getElementById('chk-mob-fire-aim'),
       btnResetHud: document.getElementById('btn-mob-hud-reset'),
-      btnSaveHud: document.getElementById('btn-mob-hud-save')
+      btnSaveHud: document.getElementById('btn-mob-hud-save'),
+      btnCloseHud: document.getElementById('btn-mob-editor-close')
     };
 
     document.querySelectorAll('[data-hud-widget]').forEach((node) => {
@@ -1356,6 +1357,16 @@ export class MobileTouchController {
       this.el.btnSaveHud.addEventListener('click', () => {
         saveMobileHudConfig(this.hudConfig);
         saveSettings(this.game.settings);
+        this.closeEditor();
+      });
+    }
+
+    // Saida garantida do editor mesmo se a tela for curta e os botoes de salvar
+    // ficarem fora da area visivel (landscape de celular com barra de endereco).
+    if (this.el.btnCloseHud) {
+      this.el.btnCloseHud.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
         this.closeEditor();
       });
     }

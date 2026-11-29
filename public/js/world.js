@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js?v=1.6.1';
-import { clamp, lerp, applyBoxWorldUVs } from './utils.js?v=1.6.1';
+import { CONFIG } from './config.js?v=1.6.2';
+import { clamp, lerp, applyBoxWorldUVs } from './utils.js?v=1.6.2';
 
 export class CabinWorld {
   constructor(scene, collision, textures) {

@@ -37,7 +37,7 @@ powershell -ExecutionPolicy Bypass -File android\build-apk.ps1
 Saída:
 
 ```text
-android\dist\NoiteNaMata-1.6.1.apk
+android\dist\NoiteNaMata-1.6.2.apk
 ```
 
 O script compila recursos (`aapt2`), Java (`javac`), converte para DEX (`d8`),

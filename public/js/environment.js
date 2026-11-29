@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js?v=1.6.1';
-import { clamp, lerp, jitterGeometry, applyBoxWorldUVs } from './utils.js?v=1.6.1';
+import { CONFIG } from './config.js?v=1.6.2';
+import { clamp, lerp, jitterGeometry, applyBoxWorldUVs } from './utils.js?v=1.6.2';
 
 function createCrossedGrassGeometry() {
   const p1 = new THREE.PlaneGeometry(0.50, 0.44);

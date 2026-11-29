@@ -1,5 +1,5 @@
-import { clamp } from './utils.js?v=1.6.1';
-import { saveSettings } from './config.js?v=1.6.1';
+import { clamp } from './utils.js?v=1.6.2';
+import { saveSettings } from './config.js?v=1.6.2';
 
 export const VOICE_PROXIMITY_CONFIG = {
   REF_DISTANCE: 2.6,
@@ -840,6 +840,8 @@ export class ProximityVoiceManager {
       speaking: false,
       remoteSpeaking: false,
       iceQueue: [],
+      iceOutQueue: [],
+      iceFlushTimer: null,
       makingOffer: false,
       needsRenegotiation: false,
       pendingTrackAttach: false,
@@ -847,6 +849,15 @@ export class ProximityVoiceManager {
       answerFallbackTimer: null,
       disconnectTimer: null,
       lastIceRestartAt: 0,
+      createdAt: Date.now(),
+      lastOfferSentAt: 0,
+      offerResends: 0,
+      lastStatsAt: 0,
+      statsPending: false,
+      statsSample: null,
+      sendStallSince: 0,
+      recvStallSince: 0,
+      lastRepairAt: 0,
       lastProximity: {
         distance: 0,
         finalGain: 1,
@@ -864,10 +875,7 @@ export class ProximityVoiceManager {
 
     pc.onicecandidate = (ev) => {
       if (ev?.candidate) {
-        this.sendSignal(peerId, {
-          type: 'ice',
-          candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate
-        });
+        this.queueIceCandidate(peerId, link, ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
       }
     };
 
@@ -924,7 +932,41 @@ export class ProximityVoiceManager {
     }
 
     this.peerLinks.set(peerId, link);
+    if (!this.iceConfigLoaded) {
+      this.loadIceConfig()
+        .then(() => this.applyIceConfigToPc(link))
+        .catch(() => {});
+    }
     return link;
+  }
+
+  /**
+   * Agrupa candidatos ICE em lotes curtos. Em salas cheias (7 peers) o envio individual
+   * gera centenas de mensagens por segundo e o relay do servidor descarta o excedente,
+   * deixando pares sem candidatos suficientes para conectar.
+   */
+  queueIceCandidate(peerId, link, candidate) {
+    if (!link || !candidate || !candidate.candidate) return;
+    link.iceOutQueue.push(candidate);
+    if (link.iceOutQueue.length >= 8) {
+      this.flushOutgoingIce(peerId, link);
+      return;
+    }
+    if (link.iceFlushTimer) return;
+    link.iceFlushTimer = setTimeout(() => {
+      link.iceFlushTimer = null;
+      this.flushOutgoingIce(peerId, link);
+    }, 120);
+  }
+
+  flushOutgoingIce(peerId, link) {
+    if (!link || !link.iceOutQueue.length) return;
+    if (link.iceFlushTimer) {
+      clearTimeout(link.iceFlushTimer);
+      link.iceFlushTimer = null;
+    }
+    const batch = link.iceOutQueue.splice(0, link.iceOutQueue.length);
+    this.sendSignal(peerId, { type: 'ice', candidates: batch });
   }
 
   findNegotiatedAudioTransceiver(link) {
@@ -1061,18 +1103,19 @@ export class ProximityVoiceManager {
     return tx;
   }
 
-  scheduleIceRestart(peerId, link) {
+  scheduleIceRestart(peerId, link, force = false) {
     if (!link?.pc) return;
     const now = Date.now();
     if (link.lastIceRestartAt && now - link.lastIceRestartAt < 10000) return;
     link.lastIceRestartAt = now;
     const lower = (this.network?.id || '') < peerId;
     const delay = lower ? 0 : 2200;
-    this.log('ice-restart', { peerId, delay, state: link.pc.connectionState });
+    this.log('ice-restart', { peerId, delay, force, state: link.pc.connectionState });
     const run = () => {
       if (!this.peerLinks.has(peerId)) return;
       const state = link.pc.connectionState;
-      if (state === 'connected' || state === 'closed') return;
+      if (state === 'closed') return;
+      if (!force && state === 'connected') return;
       this.initiateOffer(peerId, link, true).catch(() => {});
     };
     if (delay === 0) run();
@@ -1162,6 +1205,8 @@ export class ProximityVoiceManager {
         type: 'offer',
         sdp: link.pc.localDescription
       });
+      link.lastOfferSentAt = Date.now();
+      link.lastOfferAttemptAt = Date.now();
       link.needsRenegotiation = false;
       this.log('offer-sent', {
         peerId,
@@ -1254,6 +1299,7 @@ export class ProximityVoiceManager {
         if (link.pc.signalingState === 'have-local-offer') {
           await link.pc.setRemoteDescription(msg.sdp);
           this.refreshNegotiatedTransceiver(link);
+          link.offerResends = 0;
           await this.flushIceQueue(link);
           this.log('answer-applied', { fromId, sdp: sdpSummary(msg.sdp?.sdp) });
           if (link.needsRenegotiation) this.scheduleRenegotiation(fromId, link);
@@ -1261,11 +1307,22 @@ export class ProximityVoiceManager {
         return;
       }
 
-      if (msg.type === 'ice' && msg.candidate) {
-        if (link.pc.remoteDescription && link.pc.remoteDescription.type) {
-          await link.pc.addIceCandidate(msg.candidate).catch(() => {});
-        } else {
-          link.iceQueue.push(msg.candidate);
+      if (msg.type === 'ice') {
+        // Aceita candidato unico (clientes antigos) e lote (1.6.2+). Em salas cheias o
+        // lote evita perder candidatos por limite de mensagens do relay.
+        const batch = Array.isArray(msg.candidates)
+          ? msg.candidates
+          : msg.candidate && typeof msg.candidate === 'object'
+            ? [msg.candidate]
+            : [];
+        const ready = Boolean(link.pc.remoteDescription && link.pc.remoteDescription.type);
+        for (const cand of batch) {
+          if (!cand || typeof cand !== 'object') continue;
+          if (ready) {
+            await link.pc.addIceCandidate(cand).catch(() => {});
+          } else if (link.iceQueue.length < 256) {
+            link.iceQueue.push(cand);
+          }
         }
       }
     } catch (err) {
@@ -1430,6 +1487,122 @@ export class ProximityVoiceManager {
     }
   }
 
+  /**
+   * Rede de seguranca chamada a cada ~2.5s. Cobre os cenarios que deixavam jogadores
+   * "mudos" em um dos sentidos: oferta/answer perdidos no relay, ICE que nao sobe,
+   * transceiver sem faixa e conexao marcada como conectada mas sem bytes.
+   */
+  runConnectionWatchdog(nowMs) {
+    if (!this.peerLinks.size) return;
+    if (nowMs - (this.lastWatchdogAt || 0) < 2500) return;
+    this.lastWatchdogAt = nowMs;
+    const myId = this.network?.id || '';
+    // IMPORTANTE: os carimbos de oferta/ICE usam Date.now() (relogio de parede). O
+    // `nowMs` do update e performance.now(), entao as idades sao calculadas aqui com
+    // o mesmo relogio — misturar os dois fazia o watchdog nunca disparar.
+    const nowWall = Date.now();
+
+    for (const [peerId, link] of this.peerLinks.entries()) {
+      if (!link?.pc) continue;
+      const pc = link.pc;
+
+      if (pc.connectionState === 'closed') {
+        this.disposePeerLink(peerId);
+        continue;
+      }
+
+      if (!pc.remoteDescription) {
+        if (!pc.localDescription && pc.signalingState === 'stable' && myId && myId < peerId) {
+          // Lado ofertante deterministico: se o hello/oferta se perdeu, assume sozinho.
+          if (nowWall - (link.lastOfferAttemptAt || link.createdAt || 0) > 6000) {
+            link.lastOfferAttemptAt = nowWall;
+            this.log('offer-watchdog', { peerId });
+            this.initiateOffer(peerId, link).catch(() => {});
+          }
+        } else if (pc.localDescription?.type === 'offer') {
+          const age = nowWall - (link.lastOfferSentAt || link.createdAt || 0);
+          if (age > 7000 && (link.offerResends || 0) < 3) {
+            link.offerResends = (link.offerResends || 0) + 1;
+            link.lastOfferSentAt = nowWall;
+            this.sendSignal(peerId, { type: 'offer', sdp: pc.localDescription });
+            this.log('offer-resent', { peerId, attempt: link.offerResends });
+          } else if (age > 15000) {
+            this.scheduleIceRestart(peerId, link, true);
+          }
+        }
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        this.scheduleIceRestart(peerId, link, pc.connectionState === 'failed');
+      }
+
+      this.samplePeerHealth(peerId, link, nowMs);
+    }
+  }
+
+  samplePeerHealth(peerId, link, nowMs) {
+    if (link.statsPending || !link.pc) return;
+    if (typeof link.pc.getStats !== 'function') return;
+    if (nowMs - (link.lastStatsAt || 0) < 6000) return;
+    link.lastStatsAt = nowMs;
+    link.statsPending = true;
+    const sampledAt = nowMs;
+
+    link.pc.getStats()
+      .then((stats) => {
+        let inBytes = 0;
+        let outBytes = 0;
+        stats.forEach((r) => {
+          if (!r) return;
+          if (r.type === 'inbound-rtp' && (r.kind === 'audio' || r.mediaType === 'audio')) {
+            inBytes += r.bytesReceived || 0;
+          }
+          if (r.type === 'outbound-rtp' && (r.kind === 'audio' || r.mediaType === 'audio')) {
+            outBytes += r.bytesSent || 0;
+          }
+        });
+        const prev = link.statsSample;
+        link.statsSample = { at: sampledAt, inBytes, outBytes };
+        if (!prev || sampledAt - prev.at < 4000) return;
+
+        const nowRepair = Date.now();
+        const canRepair = nowRepair - (link.lastRepairAt || 0) > 20000;
+
+        const sending = Boolean(
+          this.micEnabled && this.isTransmittingAllowed() && this.getLocalAudioTrack()
+        );
+        if (sending && outBytes <= prev.outBytes) {
+          if (!link.sendStallSince) link.sendStallSince = sampledAt;
+          if (sampledAt - link.sendStallSince > 9000 && canRepair) {
+            link.sendStallSince = 0;
+            link.lastRepairAt = nowRepair;
+            this.log('out-stalled', { peerId, outBytes, state: link.pc.connectionState });
+            this.refreshNegotiatedTransceiver(link);
+            this.markNeedsRenegotiation(peerId, link);
+            if (link.pc.connectionState !== 'connected') this.scheduleIceRestart(peerId, link, true);
+          }
+        } else {
+          link.sendStallSince = 0;
+        }
+
+        const remoteState = this.peerVoiceStates.get(peerId);
+        const remoteTalking = Boolean(remoteState && !remoteState.muted && remoteState.speaking);
+        if (remoteTalking && inBytes <= prev.inBytes) {
+          if (!link.recvStallSince) link.recvStallSince = sampledAt;
+          if (sampledAt - link.recvStallSince > 9000 && canRepair) {
+            link.recvStallSince = 0;
+            link.lastRepairAt = nowRepair;
+            this.log('in-stalled', { peerId, inBytes, state: link.pc.connectionState });
+            this.scheduleIceRestart(peerId, link, true);
+          }
+        } else {
+          link.recvStallSince = 0;
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        link.statsPending = false;
+      });
+  }
+
   update(dt = 0.016) {
     if (!this.network?.room) return;
 
@@ -1451,6 +1624,9 @@ export class ProximityVoiceManager {
       this.routingTimer = 0;
       this.syncRemoteOutputRouting();
     }
+
+    // Watchdog: ofertas perdidas, ICE parado e faixa muda em um dos sentidos.
+    this.runConnectionWatchdog(nowMs);
 
     // 1. Deteccao de atividade de voz local (VAD com histerese anti-picote)
     if (this.isTransmittingAllowed() && this.micAnalyser && this.micAnalyserBuf) {
@@ -1706,7 +1882,8 @@ export class ProximityVoiceManager {
     for (const timer of [
       link.renegotiationTimer,
       link.answerFallbackTimer,
-      link.disconnectTimer
+      link.disconnectTimer,
+      link.iceFlushTimer
     ]) {
       if (timer) clearTimeout(timer);
     }

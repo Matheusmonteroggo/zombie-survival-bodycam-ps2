@@ -1,6 +1,6 @@
 {
   "name": "zombie-survival-bodycam-ps2",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "Jogo 3D de sobrevivência zumbi estilo BODYCAM Low-Poly PS2 com Three.js e Node.js",
   "main": "server.js",
   "scripts": {

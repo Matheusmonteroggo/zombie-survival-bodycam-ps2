@@ -1,20 +1,20 @@
 import * as THREE from 'three';
-import { CONFIG, loadSettings } from './config.js?v=1.6.1';
-import { SeededRNG, createPS2TextureLibrary, CollisionSystem } from './utils.js?v=1.6.1';
-import { ITEMS, applyOperativeSkinToHands } from './items.js?v=1.6.1';
-import { InventorySystem } from './inventory.js?v=1.6.1';
-import { LootManager } from './loot.js?v=1.6.1';
-import { CabinWorld } from './world.js?v=1.6.1';
-import { ForestEnvironment } from './environment.js?v=1.6.1';
-import { PlayerController } from './player.js?v=1.6.1';
-import { ZombieManager } from './zombies.js?v=1.6.1';
-import { CombatSystem } from './combat.js?v=1.6.1';
-import { UIManager } from './ui.js?v=1.6.1';
-import { GameAudio } from './audio.js?v=1.6.1';
-import { BodycamPostFX } from './postfx.js?v=1.6.1';
-import { NetworkManager } from './network.js?v=1.6.1';
-import { DIFFICULTIES, ACHIEVEMENTS, STORY_META, ProgressionSystem } from './progression.js?v=1.6.1';
-import { MobileTouchController } from './mobile.js?v=1.6.1';
+import { CONFIG, loadSettings } from './config.js?v=1.6.2';
+import { SeededRNG, createPS2TextureLibrary, CollisionSystem } from './utils.js?v=1.6.2';
+import { ITEMS, applyOperativeSkinToHands } from './items.js?v=1.6.2';
+import { InventorySystem } from './inventory.js?v=1.6.2';
+import { LootManager } from './loot.js?v=1.6.2';
+import { CabinWorld } from './world.js?v=1.6.2';
+import { ForestEnvironment } from './environment.js?v=1.6.2';
+import { PlayerController } from './player.js?v=1.6.2';
+import { ZombieManager } from './zombies.js?v=1.6.2';
+import { CombatSystem } from './combat.js?v=1.6.2';
+import { UIManager } from './ui.js?v=1.6.2';
+import { GameAudio } from './audio.js?v=1.6.2';
+import { BodycamPostFX } from './postfx.js?v=1.6.2';
+import { NetworkManager } from './network.js?v=1.6.2';
+import { DIFFICULTIES, ACHIEVEMENTS, STORY_META, ProgressionSystem } from './progression.js?v=1.6.2';
+import { MobileTouchController } from './mobile.js?v=1.6.2';
 
 class ZombieSurvivalGame {
   constructor() {
@@ -32,6 +32,16 @@ class ZombieSurvivalGame {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.96;
+
+    // Diagnostico de falhas em producao (Android/WebView): qualquer erro de frame fica
+    // registrado em window.__game.__loopErrors em vez de matar a animacao para sempre.
+    this.__loopErrors = [];
+    this.__loopToken = 0;
+    this.__lastErrorToastAt = 0;
+    this.__lastErrorKey = '';
+    this.__lastErrorLogAt = 0;
+    this.lastFrameTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.bindCrashDiagnostics();
 
     this.textures = createPS2TextureLibrary();
     applyOperativeSkinToHands(this.textures, this.progression.getSelectedSkin());
@@ -159,7 +169,7 @@ class ZombieSurvivalGame {
     });
 
     window.__GAME__ = this;
-    requestAnimationFrame((t) => this.loop(t));
+    this.armLoop();
   }
 
   getPreset() {
@@ -1599,7 +1609,9 @@ class ZombieSurvivalGame {
       isVisible(u.goreModal) ||
       isVisible(u.dawnScreen) ||
       isVisible(u.deathScreen) ||
-      Boolean(this.mobile?.isEditingHud)
+      Boolean(this.mobile?.isEditingHud) &&
+        Boolean(this.mobile?.el?.hudEditorOverlay) &&
+        !this.mobile.el.hudEditorOverlay.classList.contains('hidden')
     );
   }
 
@@ -1937,7 +1949,148 @@ class ZombieSurvivalGame {
     }
   }
 
+  /**
+   * Agenda o proximo quadro com um token de geracao. Se o navegador perder o callback
+   * (ou o watchdog reiniciar o loop), apenas o token mais novo executa — nunca dois loops.
+   */
+  armLoop() {
+    const token = ++this.__loopToken;
+    requestAnimationFrame((t) => {
+      if (token !== this.__loopToken) return;
+      this.loop(t);
+    });
+  }
+
+  bindCrashDiagnostics() {
+    if (typeof window === 'undefined') return;
+    const canvas = this.canvas;
+    if (canvas && typeof canvas.addEventListener === 'function') {
+      canvas.addEventListener('webglcontextlost', (e) => {
+        try { e.preventDefault(); } catch (_err) {}
+        this.__ctxLost = true;
+        canvas.__ctxLost = true;
+        this.recordRuntimeError('webgl-context-lost', new Error('Contexto WebGL perdido'));
+        try { this.ui?.showToast?.('⚠ Renderizador reiniciando — aguarde...', 3200); } catch (_e) {}
+      }, false);
+      canvas.addEventListener('webglcontextrestored', () => {
+        this.__ctxLost = false;
+        canvas.__ctxLost = false;
+        try { this.handleResize(); } catch (_e) {}
+        try { this.ui?.showToast?.('✅ Renderizador restaurado.', 2600); } catch (_e) {}
+      }, false);
+    }
+
+    window.addEventListener('error', (ev) => {
+      this.recordRuntimeError('window-error', ev?.error || ev?.message || 'erro desconhecido');
+    });
+    window.addEventListener('unhandledrejection', (ev) => {
+      this.recordRuntimeError('unhandled-rejection', ev?.reason || 'promise rejeitada');
+    });
+    document.addEventListener('visibilitychange', () => {
+      // Ao voltar do segundo plano o relogio de frames fica defasado; zera para o
+      // watchdog nao interpretar a pausa do Android como travamento.
+      if (document.visibilityState === 'visible') {
+        this.lastFrameTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      }
+    });
+
+    this.startFrameWatchdog();
+  }
+
+  startFrameWatchdog() {
+    if (this.__frameWatchdog) return;
+    this.__frameWatchdog = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const age = now - (this.lastFrameTime || now);
+      if (age < 3500) return;
+      this.recordRuntimeError('frame-stall', new Error(`Sem quadro ha ${Math.round(age)}ms`));
+      this.lastFrameTime = now;
+      this.armLoop();
+    }, 1500);
+  }
+
+  recordRuntimeError(kind, err) {
+    const message = String(err?.message || err || 'desconhecido');
+    const stack = String(err?.stack || '').slice(0, 1600);
+    const entry = { at: Date.now(), kind, message, stack };
+    if (!Array.isArray(this.__loopErrors)) this.__loopErrors = [];
+    this.__loopErrors.push(entry);
+    if (this.__loopErrors.length > 50) this.__loopErrors.shift();
+
+    const key = `${kind}:${message}`;
+    const now = Date.now();
+    if (key !== this.__lastErrorKey || now - (this.__lastErrorLogAt || 0) > 2000) {
+      this.__lastErrorKey = key;
+      this.__lastErrorLogAt = now;
+      try { console.error(`[BODYCAM-${kind}]`, err); } catch (_e) {}
+    }
+    if (now - (this.__lastErrorToastAt || 0) > 12000) {
+      this.__lastErrorToastAt = now;
+      try { this.ui?.showToast?.('⚠ Falha interna recuperada — jogo continua.', 2600); } catch (_e) {}
+    }
+    return entry;
+  }
+
   loop(now) {
+    if (typeof now !== 'number' || !Number.isFinite(now)) now = performance.now();
+    try {
+      this.updateFrame(now);
+      this.__consecutiveLoopErrors = 0;
+    } catch (err) {
+      // Um erro em qualquer sistema (zumbis, audio, rede, HUD) NAO pode mais congelar
+      // a tela: registra, segue para o proximo quadro e tenta continuar.
+      this.recordRuntimeError('loop', err);
+      this.__consecutiveLoopErrors = (this.__consecutiveLoopErrors || 0) + 1;
+      this.emergencyRender();
+    } finally {
+      this.armLoop();
+    }
+  }
+
+  /**
+   * Ultimo recurso quando um sistema lanca erro em todo quadro: desenha a cena direto
+   * (para a tela nao ficar numa imagem velha) e, depois de 3 falhas seguidas, solta
+   * controles presos e continua movendo a camera — o jogador nunca fica sem andar/olhar.
+   */
+  emergencyRender() {
+    const consecutive = this.__consecutiveLoopErrors || 0;
+
+    if (consecutive === 3) {
+      try { this.mobile?.resetAllTouches?.(); } catch (_err) {}
+      try { this.player?.keys?.clear?.(); } catch (_err) {}
+      try {
+        if (
+          this.state === 'PLAYING' &&
+          this.player &&
+          !this.player.isDead &&
+          !this.hasBlockingGameplayModalOpen()
+        ) {
+          this.modalOverlayOpen = false;
+          this.player.inventoryOpen = false;
+          this.player.enabled = true;
+        }
+      } catch (_err) {}
+    }
+
+    if (consecutive >= 3) {
+      // Mantem o controle do jogador mesmo com um subsistema quebrado (zumbis, audio,
+      // rede ou HUD). Sem isso a tela continuaria viva, mas sem responder ao toque.
+      try {
+        if (this.state === 'PLAYING' && this.player && !this.player.isDead) {
+          this.player.update(1 / 60, [], this.cabin?.occluders || []);
+        }
+      } catch (_err) {}
+    }
+
+    try {
+      if (this.renderer && this.scene && this.camera) {
+        this.renderer.render(this.scene, this.camera);
+      }
+    } catch (_err) {}
+  }
+
+  updateFrame(now) {
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
@@ -2070,6 +2223,14 @@ class ZombieSurvivalGame {
         lightExposure
       });
       if (this.mobile) this.mobile.updateHUD();
+    } else if (this.state === 'PAUSED') {
+      // Se o menu de pausa nao esta realmente visivel (falha ao abrir, modal fechado
+      // por engano), nao deixar o jogador preso num frame parado sem controles.
+      if (!this.player?.isDead && !this.hasBlockingGameplayModalOpen()) {
+        this.state = 'PLAYING';
+        if (this.player) this.player.enabled = true;
+        this.ui?.showGameplayHUD?.();
+      }
     } else if (this.state === 'MENU') {
       // Camera de vigilancia crepuscular orbitando a cabana 3D iluminada no menu inicial
       if (this.camera && Math.abs(this.camera.fov - (this.settings.fov || 76)) > 0.1) {
@@ -2124,8 +2285,6 @@ class ZombieSurvivalGame {
     } else {
       this.renderer.render(this.scene, this.camera);
     }
-
-    requestAnimationFrame((t) => this.loop(t));
   }
 
   applyTornadoGameplayEffects(dt, locTag) {

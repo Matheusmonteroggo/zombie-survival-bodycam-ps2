@@ -49,8 +49,12 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     stage: 6,
-    version: '1.6.1',
+    version: '1.6.2',
     features: [
+      'crash-resilient-main-loop-with-frame-watchdog-and-webgl-context-restore',
+      'audio-context-revival-when-android-closes-the-webaudio-graph',
+      'coop-chat-mobile-safe-open-close-with-floating-x-button',
+      'webrtc-connection-watchdog-reoffers-ice-restarts-and-batched-candidates',
       'coop-voice-answerer-negotiated-transceiver-and-mic-reattach-fix',
       'server-ice-endpoint-with-optional-turn-static-or-hmac-credentials',
       'webrtc-3d-spatial-proximity-voice-chat-distance-rolloff-and-wall-muffling',
@@ -106,5 +110,5 @@ app.get('*', (_req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[BODYCAM-PS2 v1.6.1] Servidor iniciado sem cache em http://${HOST}:${PORT}`);
+  console.log(`[BODYCAM-PS2 v1.6.2] Servidor iniciado sem cache em http://${HOST}:${PORT}`);
 });

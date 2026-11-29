@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js?v=1.6.1';
-import { clamp, lerp } from './utils.js?v=1.6.1';
+import { CONFIG } from './config.js?v=1.6.2';
+import { clamp, lerp } from './utils.js?v=1.6.2';
 import {
   ITEMS,
   createItemMesh3D,
   createFirstPersonHandMesh,
   createLeftHandMesh,
   applyOperativeSkinToHands
-} from './items.js?v=1.6.1';
+} from './items.js?v=1.6.2';
 
 const ANIM_DURATIONS = {
   equip: 0.24,

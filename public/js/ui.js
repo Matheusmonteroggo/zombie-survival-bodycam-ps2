@@ -1,6 +1,6 @@
-import { CONFIG, I18N, saveSettings } from './config.js?v=1.6.1';
-import { formatTimeMMSS } from './utils.js?v=1.6.1';
-import { ITEMS, RARITY_TIERS, generateItemIcons } from './items.js?v=1.6.1';
+import { CONFIG, I18N, saveSettings } from './config.js?v=1.6.2';
+import { formatTimeMMSS } from './utils.js?v=1.6.2';
+import { ITEMS, RARITY_TIERS, generateItemIcons } from './items.js?v=1.6.2';
 import {
   DIFFICULTIES,
   PERKS,
@@ -9,7 +9,7 @@ import {
   STORY_META,
   ACHIEVEMENTS,
   SKINS
-} from './progression.js?v=1.6.1';
+} from './progression.js?v=1.6.2';
 
 export class UIManager {
   constructor(settings, handlers, progression = null) {
@@ -1281,11 +1281,12 @@ export class UIManager {
 
   showCredits() {
     this.hideAllModals();
-    this.el.infoTag.textContent = 'ARQUIVO TÉCNICO // BUILD 1.6.1 (VOZ 3D CO-OP CORRIGIDA + EDIÇÃO MOBILE 2-DEDOS)';
+    this.el.infoTag.textContent = 'ARQUIVO TÉCNICO // BUILD 1.6.2 (TELA NÃO CONGELA NO MOBILE + REPARO AUTOMÁTICO DE VOZ)';
     this.el.infoTitle.textContent = 'NOITE NA MATA — BODYCAM PS2';
     this.el.infoBody.innerHTML =
       `<div><strong>Engine 3D:</strong> Three.js + Cannon-es Ragdoll + GLSL Bodycam Fisheye/IR Pipeline</div>` +
       `<div><strong>Áudio &amp; Voz 3D por Proximidade:</strong> 85 bancos reais ElevenLabs + Chat de Voz Co-op WebRTC com áudio espacial HRTF 3D (atenuação por distância 0–34m e abafamento acústico através de paredes e porão)</div>` +
+      `<div><strong>Edição v1.6.2 (Anti-Congelamento Mobile + Voz Autossuficiente):</strong> O loop de renderização agora isola qualquer exceção de frame e sempre reagenda o próximo quadro (fim do congelamento pós-30s), recupera o contexto WebGL e o AudioContext fechado pelo Android, watchdog reinicia quadros parados, chat co-op sem teclado automático e com botão ✕ sempre visível, watchdog de WebRTC que reenvia ofertas perdidas, detecta faixa muda em envio/recepção e agrupa candidatos ICE em lote.</div>` +
       `<div><strong>Edição v1.6.1 (Correção de Voz Co-op):</strong> Microfone do lado que responde a oferta WebRTC agora é anexado ao transceiver negociado (fim da voz assimétrica: todos falam e ouvem), renegociação automática ao ligar o mic no meio da partida, ICE restart simétrico e TURN opcional via <code>/api/ice</code>.</div>` +
       `<div><strong>Edição v1.6.0 (Mobile &amp; Desktop):</strong> Reconciliação anti-travamento multi-toque, Analógico flutuante com Auto-Sprint, HUD ergonômica para 2 dedos, Editor Interativo de HUD, Tela Cheia, Luneta Mil-Dot 2.5x–6.0x e Tornado F4.</div>`;
     this.el.infoModal.classList.remove('hidden');

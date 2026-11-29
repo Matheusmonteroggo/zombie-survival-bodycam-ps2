@@ -738,6 +738,66 @@ test('v1.6.0 Pillar 2: 3D Proximity Voice Chat attenuates by distance, muffles t
   host.net.update(0.2);
   assert.equal(linkOnHost.gainNode.gain.value, 0, 'Além de 34m a voz deve ficar em silêncio absoluto (0)');
   assert.equal(guestPeerRig.voiceBeacon.visible, false);
+
+  // REGRESSAO v1.6.2: em salas cheias os candidatos ICE viajam em lote. Todos precisam
+  // ser aplicados; antes o relay derrubava o excedente e alguns pares ficavam sem voz.
+  const iceBefore = linkOnHost.pc.iceAdded.length;
+  await host.net.voice.handleSignal({
+    fromId: guest.net.id,
+    type: 'ice',
+    candidates: [
+      { candidate: 'candidate:2 1 UDP 2122252543 10.0.0.2 50000 typ host', sdpMid: '0', sdpMLineIndex: 0 },
+      { candidate: 'candidate:3 1 UDP 2122252543 10.0.0.3 50001 typ host', sdpMid: '0', sdpMLineIndex: 0 },
+      { candidate: 'candidate:4 1 UDP 2122252543 10.0.0.4 50002 typ host', sdpMid: '0', sdpMLineIndex: 0 }
+    ]
+  });
+  assert.equal(
+    linkOnHost.pc.iceAdded.length,
+    iceBefore + 3,
+    'lote de candidatos ICE deve ser aplicado por inteiro (sem perder candidatos)'
+  );
+
+  // Cliente antigo (candidato unico) continua funcionando.
+  await host.net.voice.handleSignal({
+    fromId: guest.net.id,
+    type: 'ice',
+    candidate: { candidate: 'candidate:5 1 UDP 2122252543 10.0.0.5 50003 typ host', sdpMid: '0', sdpMLineIndex: 0 }
+  });
+  assert.equal(linkOnHost.pc.iceAdded.length, iceBefore + 4, 'candidato ICE unico legado deve ser aceito');
+
+  // REGRESSAO v1.6.2: o watchdog calculava a idade da oferta com performance.now() e
+  // comparava com carimbos de Date.now(). Por causa disso o reenvio de uma oferta
+  // perdida NUNCA disparava e alguns pares ficavam sem voz para sempre.
+  const voiceMgr = host.net.voice;
+  const fakeLink = {
+    pc: {
+      connectionState: 'new',
+      signalingState: 'have-local-offer',
+      remoteDescription: null,
+      localDescription: { type: 'offer', sdp: 'v=0\r\n' },
+      getTransceivers: () => []
+    },
+    createdAt: Date.now() - 30000,
+    lastOfferSentAt: Date.now() - 9000,
+    offerResends: 0
+  };
+  const resent = [];
+  const originalSendSignal = voiceMgr.sendSignal;
+  voiceMgr.sendSignal = (peerId, msg) => { resent.push({ peerId, type: msg.type }); };
+  voiceMgr.peerLinks.set('fake_stalled_peer', fakeLink);
+  voiceMgr.lastWatchdogAt = 0;
+  voiceMgr.runConnectionWatchdog(performance.now());
+  voiceMgr.peerLinks.delete('fake_stalled_peer');
+  voiceMgr.sendSignal = originalSendSignal;
+
+  assert.equal(resent.length, 1, 'oferta enviada ha 9s sem resposta deve ser reenviada');
+  assert.equal(resent[0].type, 'offer', 'o watchdog deve reenviar uma oferta');
+  assert.equal(resent[0].peerId, 'fake_stalled_peer');
+  assert.equal(fakeLink.offerResends, 1, 'o contador de reenvios deve ser incrementado');
+  assert.ok(
+    voiceMgr.diagnostics.some((d) => d.type === 'offer-resent'),
+    'o reenvio deve ficar registrado no diagnostico de voz'
+  );
 });
 
 test('v1.6.0 Pillar 3: 1st-person arm + equipped item never remain visible when quitting to Main Menu or Co-op Lobby', async () => {

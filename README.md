@@ -1,4 +1,4 @@
-# NOITE NA MATA — BODYCAM SURVIVAL HORROR (PS2 EDITION) `v1.6.1`
+# NOITE NA MATA — BODYCAM SURVIVAL HORROR (PS2 EDITION) `v1.6.2`
 
 Jogo 3D de terror e sobrevivência em primeira pessoa para navegador (**WebGL / Three.js + Física Ragdoll Cannon-es + Co-op Online Socket.IO**), combinando **estética low-poly de PlayStation 2** (texturas pixeladas procedurais `nearest-neighbor`, neblina densa, scanlines CRT) com **imersão claustrofóbica de câmera corporal (Bodycam AXON)** (distorção fisheye barrel, aberração cromática, ruído VHS, glitch de impacto e Visão Noturna Infravermelha `[N]`).
 
@@ -6,7 +6,7 @@ Jogo 3D de terror e sobrevivência em primeira pessoa para navegador (**WebGL / 
 
 ## Sumário
 
-1. [Destaques da Edição Completa `v1.6.1` (100% GDD + Co-op Total)](#1-destaques-da-edição-completa-v161-100-gdd--co-op-total)
+1. [Destaques da Edição Completa `v1.6.2` (100% GDD + Co-op Total)](#1-destaques-da-edição-completa-v162-100-gdd--co-op-total)
 2. [Como Instalar e Rodar Localmente](#2-como-instalar-e-rodar-localmente)
 3. [Como Fazer Deploy (Produção / Nuvem)](#3-como-fazer-deploy-produção--nuvem)
 4. [Controles do Jogo](#4-controles-do-jogo)
@@ -16,8 +16,13 @@ Jogo 3D de terror e sobrevivência em primeira pessoa para navegador (**WebGL / 
 
 ---
 
-## 1. Destaques da Edição Completa `v1.6.1` (100% GDD + Co-op Total)
+## 1. Destaques da Edição Completa `v1.6.2` (100% GDD + Co-op Total)
 
+- **Anti-Congelamento Mobile + Autossuficiência da Voz (`v1.6.2`):**
+  - O loop principal agora isola **qualquer exceção de frame** e sempre reagenda o próximo quadro (`try/catch/finally`), com watchdog que detecta quadros parados e registra tudo em `window.__game.__loopErrors` — o fim do "tela congela após ~30s no Android".
+  - Perda de contexto WebGL (`webglcontextlost/restored`) e `AudioContext` fechado pelo sistema agora são **recuperados em vez de derrubar o frame**.
+  - Chat co-op no celular **não abre o teclado sozinho** e ganhou um botão ✕ flutuante sempre visível; o editor de HUD ganhou ✕ e painel rolável com ações fixas na tela curta.
+  - Watchdog WebRTC: reenvio de ofertas perdidas, detecção de faixa muda (envio/recepção) via `getStats`, ICE restart e **candidatos ICE em lote** para salas cheias.
 - **Correção do Chat de Voz no Co-op (`v1.6.1`) — voz assimétrica entre PC e Android:**
   - O lado que **respondia** a oferta WebRTC prendia o microfone em um transceiver órfão (`mid: null`) e respondia `recvonly`: ele ouvia, mas nunca transmitia. Agora a faixa local é anexada ao transceiver **negociado** e a resposta sai `sendrecv`; se o microfone for ligado depois da conexão, uma renegociação automática libera o envio.
   - Reconexão ICE simétrica com backoff, `rollback` no perfect negotiation e fallback de oferta quando o pacote de sinalização se perde.
@@ -121,6 +126,18 @@ Sem `TURN_URLS` (ou sem credenciais válidas), o endpoint retorna apenas STUN e 
 }
 ```
 
+### Diagnóstico rápido no navegador/WebView
+
+Com o jogo aberto, no console:
+
+```js
+window.__game.__loopErrors          // erros de frame recuperados (loop, webgl, promises)
+window.__game.__ctxLost             // true se o contexto WebGL caiu e está sendo restaurado
+window.__game.network.voice.diagnostics  // eventos de voz (ice-restart, offer-resent, in/out-stalled)
+```
+
+Se a tela congelar, esses registros mostram o que falhou — o loop em si continua rodando por design desde a `v1.6.2`.
+
 
 ### VPS Linux com PM2 + Nginx
 ```bash
@@ -216,7 +233,7 @@ Para gerar (requer JDK 17+ e Android SDK `build-tools;35.0.0`; não precisa de G
 powershell -ExecutionPolicy Bypass -File android\build-apk.ps1
 ```
 
-O APK assinado sai em `android/dist/NoiteNaMata-1.6.1.apk`. Instalação, requisitos e backup do keystore: [`android/README.md`](android/README.md).
+O APK assinado sai em `android/dist/NoiteNaMata-1.6.2.apk`. Instalação, requisitos e backup do keystore: [`android/README.md`](android/README.md).
 
 ---
 

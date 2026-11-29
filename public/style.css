@@ -1202,6 +1202,35 @@ kbd {
   background: radial-gradient(circle at center, rgba(58, 6, 6, 0.82) 0%, rgba(8, 2, 2, 0.96) 100%);
 }
 
+/* Botao flutuante de fechar o chat co-op: sempre visivel no celular, mesmo com o
+   teclado aberto ou o modal rolado, para nunca prender o jogador sem controles. */
+.modal-close-fab {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top, 10px));
+  right: max(10px, env(safe-area-inset-right, 10px));
+  z-index: 70;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(242, 180, 65, 0.55);
+  background: rgba(10, 14, 18, 0.94);
+  color: var(--amber);
+  font-family: var(--font-ui);
+  font-size: 1.15rem;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.72);
+  touch-action: manipulation;
+}
+
+.modal-close-fab:active {
+  transform: scale(0.94);
+  background: rgba(242, 180, 65, 0.22);
+}
+
 .game-dialog {
   width: min(620px, 95vw);
   max-height: 90vh;
@@ -2801,6 +2830,9 @@ body.hud-editing [data-hud-widget].hud-widget-selected {
   transform: translateX(-50%);
   z-index: 45;
   width: min(500px, 94vw);
+  max-height: calc(var(--app-vh, 100dvh) - 20px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 10px 14px;
   background: rgba(8, 13, 17, 0.94);
   border: 1px solid rgba(111, 211, 232, 0.55);
@@ -2808,6 +2840,21 @@ body.hud-editing [data-hud-widget].hud-widget-selected {
   border-radius: 6px;
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.88);
   pointer-events: auto;
+}
+
+.mob-editor-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.mob-editor-actions {
+  position: sticky;
+  bottom: 0;
+  padding-top: 8px;
+  padding-bottom: 2px;
+  background: linear-gradient(to top, rgba(8, 13, 17, 0.98) 70%, rgba(8, 13, 17, 0));
 }
 
 .mob-editor-panel.collapsed .mob-editor-body {

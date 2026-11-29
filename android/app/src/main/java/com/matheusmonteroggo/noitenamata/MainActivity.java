@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
     private static final String TAG = "NoiteNaMata";
     private static final String GAME_URL = "https://zombie-survival-bodycam-ps2.onrender.com/";
     private static final String GAME_HOST = "zombie-survival-bodycam-ps2.onrender.com";
-    private static final String APP_VERSION = "1.6.1";
+    private static final String APP_VERSION = "1.6.2";
     private static final long SLOW_HINT_DELAY_MS = 12000L;
     private static final int AUDIO_PERMISSION_REQUEST = 4101;
 
