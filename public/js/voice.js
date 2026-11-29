@@ -1,5 +1,5 @@
-import { clamp } from './utils.js?v=1.6.0';
-import { saveSettings } from './config.js?v=1.6.0';
+import { clamp } from './utils.js?v=1.6.1';
+import { saveSettings } from './config.js?v=1.6.1';
 
 export const VOICE_PROXIMITY_CONFIG = {
   REF_DISTANCE: 2.6,
@@ -15,12 +15,31 @@ export const VOICE_PROXIMITY_CONFIG = {
   VAD_HOLD_MS: 260
 };
 
-const RTC_ICE_CONFIG = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' }
-  ]
-};
+const DEFAULT_ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' }
+];
+
+// Configuracao inicial segura: STUN publico. O servidor complementa com TURN opcional
+// via GET /api/ice (TURN_URLS/TURN_USERNAME/TURN_CREDENTIAL/TURN_SECRET no Render).
+
+function transceiverKind(tx) {
+  if (!tx) return null;
+  return tx.receiver?.track?.kind || tx.sender?.track?.kind || null;
+}
+
+function sdpSummary(sdp) {
+  if (!sdp) return null;
+  return String(sdp)
+    .split(/\r?\nm=/)
+    .slice(1)
+    .map((part) => {
+      const kind = part.split(/\s+/)[0];
+      const dir = (part.match(/a=(sendrecv|sendonly|recvonly|inactive)/) || [])[1] || 'none';
+      const msid = /a=msid:/.test(part);
+      return `${kind}:${dir}${msid ? '+msid' : ''}`;
+    });
+}
 
 export function computeVoiceDistanceGain(distance, cfg = VOICE_PROXIMITY_CONFIG) {
   const d = Math.max(0, Number(distance) || 0);
@@ -227,6 +246,14 @@ export class ProximityVoiceManager {
     this.micAnalyser = null;
     this.micAnalyserBuf = null;
 
+    // ICE configuravel (STUN + TURN opcional via /api/ice) e diagnostico em tempo real
+    this.iceConfig = { iceServers: DEFAULT_ICE_SERVERS.slice() };
+    this.iceConfigLoaded = false;
+    this.iceConfigPromise = null;
+    this.diagnostics = [];
+    this.bootTime = Date.now();
+    this.routingTimer = 0;
+
     // peerId -> { pc, transceiver, audioEl, sourceNode, highpass, lowpass, panner, stereoPanner, gainNode, analyser, analyserBuf, stream, muted, speaking, remoteSpeaking, lastProximity, iceQueue, makingOffer }
     this.peerLinks = new Map();
     this.peerVoiceStates = new Map(); // peerId -> { muted, speaking }
@@ -235,6 +262,26 @@ export class ProximityVoiceManager {
     this.uiRefreshTimer = 0;
     this.cacheDOM();
     this.bindUI();
+    this.bindAudioUnlock();
+    this.bindLifecycle();
+    this.loadIceConfig();
+    this.log('voice-manager-ready');
+  }
+
+  log(type, detail = null) {
+    const entry = {
+      t: Math.round(Date.now() - this.bootTime),
+      type,
+      detail
+    };
+    this.diagnostics.push(entry);
+    if (this.diagnostics.length > 140) this.diagnostics.shift();
+    const w = this.win;
+    if (w) {
+      w.__voiceLog = this.diagnostics;
+      w.__voice = this;
+    }
+    return entry;
   }
 
   get win() {
@@ -308,10 +355,153 @@ export class ProximityVoiceManager {
     });
   }
 
+  getLocalAudioTrack() {
+    const tracks = this.localStream?.getAudioTracks?.() || [];
+    return tracks.find((t) => t && t.readyState !== 'ended') || tracks[0] || null;
+  }
+
+  /**
+   * Mobile WebView/Chrome only allows audio output after a user gesture. The game already
+   * unlocks its own AudioContext, but the voice manager can be created before that. These
+   * listeners guarantee the graph resumes and that the fallback <audio> element is used
+   * while the AudioContext is still suspended (otherwise the player hears nothing at all).
+   */
+  bindAudioUnlock() {
+    const w = this.win;
+    if (!w || this.audioUnlockBound) return;
+    this.audioUnlockBound = true;
+    const unlock = () => {
+      const ctx = this.ensureAudioContext();
+      if (!ctx) return;
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        ctx.resume().then(() => this.syncRemoteOutputRouting()).catch(() => {});
+      } else {
+        this.syncRemoteOutputRouting();
+      }
+    };
+    for (const ev of ['pointerdown', 'touchstart', 'keydown']) {
+      w.addEventListener(ev, unlock, { passive: true });
+    }
+  }
+
+  bindLifecycle() {
+    const d = this.doc;
+    if (!d || this.lifecycleBound) return;
+    this.lifecycleBound = true;
+    d.addEventListener('visibilitychange', () => {
+      if (d.visibilityState === 'visible') this.auditLocalCapture('visibility');
+    });
+  }
+
+  /**
+   * Android may end the capture track when the app is backgrounded, when another app takes
+   * the mic or when the WebView is recreated. Without this the player stays "unmuted" in the
+   * UI but silently transmits nothing forever.
+   */
+  auditLocalCapture(reason = 'manual') {
+    if (!this.micEnabled || this.auditingCapture) return;
+    this.auditingCapture = true;
+    try {
+      const track = this.getLocalAudioTrack();
+      if (!track || track.readyState === 'ended') {
+        this.log('mic-track-ended', { reason });
+        this.localStream = null;
+        this.micEnabled = false;
+        this.micPermission = 'prompt';
+        this.enableMicrophone().catch(() => {});
+        return;
+      }
+      this.syncLocalTrackEnablement();
+      for (const [peerId, link] of this.peerLinks.entries()) {
+        this.attachTrackToPeerLink(peerId, link, track).catch(() => {});
+      }
+    } finally {
+      this.auditingCapture = false;
+    }
+  }
+
+  syncRemoteOutputRouting() {
+    for (const link of this.peerLinks.values()) {
+      this.applyOutputRouting(link);
+    }
+  }
+
+  /**
+   * When the shared AudioContext is running we mute the <audio> element and route the
+   * remote voice through the 3D WebAudio graph. If it is suspended (common on the first
+   * seconds of Android WebView), the element stays audible so the player is never silent.
+   */
+  applyOutputRouting(link) {
+    if (!link?.audioEl) return;
+    const ctx = this.audioCtx;
+    const graphLive = Boolean(link.sourceNode && ctx && ctx.state === 'running');
+    link.audioEl.muted = graphLive;
+    if (!graphLive) {
+      const prox = link.lastProximity;
+      const gain = link.muted ? 0 : clamp(prox?.finalGain ?? 1, 0, 1);
+      link.audioEl.volume = gain;
+      if (link.audioEl.paused && typeof link.audioEl.play === 'function') {
+        const p = link.audioEl.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    }
+  }
+
+  async loadIceConfig() {
+    if (this.iceConfigLoaded) return this.iceConfig;
+    if (this.iceConfigPromise) return this.iceConfigPromise;
+    const w = this.win;
+    const origin = w?.location?.origin || '';
+    const fetcher = typeof w?.fetch === 'function' ? w.fetch.bind(w) : typeof fetch === 'function' ? fetch : null;
+    if (!fetcher || !/^https?:/i.test(origin)) {
+      this.iceConfigLoaded = true;
+      return this.iceConfig;
+    }
+    this.iceConfigPromise = (async () => {
+      try {
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 3000) : null;
+        const res = await fetcher(`${origin}/api/ice`, {
+          cache: 'no-store',
+          signal: ctrl ? ctrl.signal : undefined
+        });
+        if (timer) clearTimeout(timer);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const servers = Array.isArray(data?.iceServers)
+          ? data.iceServers.filter((s) => s && s.urls)
+          : [];
+        if (servers.length) {
+          this.iceConfig = { iceServers: servers };
+          this.log('ice-config', {
+            servers: servers.length,
+            hasTurn: servers.some((s) => /^turns?:/i.test(String(s.urls)))
+          });
+        }
+      } catch (err) {
+        this.log('ice-config-failed', { error: String(err?.message || err) });
+      } finally {
+        this.iceConfigLoaded = true;
+        this.iceConfigPromise = null;
+      }
+      return this.iceConfig;
+    })();
+    return this.iceConfigPromise;
+  }
+
+  applyIceConfigToPc(link) {
+    if (!link?.pc || typeof link.pc.setConfiguration !== 'function') return;
+    try {
+      link.pc.setConfiguration(this.iceConfig);
+    } catch (_err) {
+      // Alguns WebViews antigos nao implementam setConfiguration
+    }
+  }
+
   ensureAudioContext() {
     if (this.audioCtx) {
       if (this.audioCtx.state === 'suspended' && typeof this.audioCtx.resume === 'function') {
-        this.audioCtx.resume().catch(() => {});
+        this.audioCtx.resume().then(() => this.syncRemoteOutputRouting()).catch(() => {});
       }
       return this.audioCtx;
     }
@@ -319,7 +509,7 @@ export class ProximityVoiceManager {
     if (this.game?.audio?.ctx) {
       this.audioCtx = this.game.audio.ctx;
       if (this.audioCtx.state === 'suspended' && typeof this.audioCtx.resume === 'function') {
-        this.audioCtx.resume().catch(() => {});
+        this.audioCtx.resume().then(() => this.syncRemoteOutputRouting()).catch(() => {});
       }
       return this.audioCtx;
     }
@@ -374,7 +564,7 @@ export class ProximityVoiceManager {
     try {
       this.ensureAudioContext();
       if (!this.localStream) {
-        this.localStream = await nav.mediaDevices.getUserMedia({
+        const preferred = {
           audio: {
             echoCancellation: true,
             noiseSuppression: true,
@@ -382,15 +572,31 @@ export class ProximityVoiceManager {
             channelCount: 1
           },
           video: false
-        });
+        };
+        try {
+          this.localStream = await nav.mediaDevices.getUserMedia(preferred);
+        } catch (err) {
+          this.log('gum-preferred-failed', { error: String(err?.name || err) });
+          // Alguns Androids antigos rejeitam channelCount/autoGainControl: tenta o mais simples
+          this.localStream = await nav.mediaDevices.getUserMedia({ audio: true, video: false });
+        }
         this.setupLocalVadAnalyser();
+        const track = this.getLocalAudioTrack();
+        if (track) {
+          track.onended = () => this.auditLocalCapture('track-ended');
+        }
       }
       this.micPermission = 'granted';
       this.micEnabled = true;
       this.isMuted = this.mode === 'ptt';
+      this.log('mic-enabled', {
+        mode: this.mode,
+        trackId: this.getLocalAudioTrack()?.id || null,
+        links: this.peerLinks.size
+      });
 
       // Conecta a faixa de audio em todas as conexoes WebRTC ativas sem precisar recriar a sala!
-      const audioTrack = this.localStream.getAudioTracks?.()[0] || null;
+      const audioTrack = this.getLocalAudioTrack();
       if (audioTrack) {
         for (const [peerId, link] of this.peerLinks.entries()) {
           await this.attachTrackToPeerLink(peerId, link, audioTrack);
@@ -400,10 +606,11 @@ export class ProximityVoiceManager {
       this.syncLocalTrackEnablement();
       this.syncRoomPeers();
       return true;
-    } catch (_err) {
+    } catch (err) {
       this.micPermission = 'denied';
       this.micEnabled = false;
       this.isMuted = true;
+      this.log('mic-denied', { error: String(err?.name || err) });
       this.game?.ui?.showToast?.(
         'Permissão de microfone negada. Modo escuta 3D continua ativo!',
         3800
@@ -607,10 +814,11 @@ export class ProximityVoiceManager {
 
     let pc;
     try {
-      pc = new RTCPeer(RTC_ICE_CONFIG);
+      pc = new RTCPeer(this.iceConfig);
     } catch (_err) {
       return null;
     }
+    if (!this.iceConfigLoaded) this.loadIceConfig();
 
     const link = {
       peerId,
@@ -627,11 +835,18 @@ export class ProximityVoiceManager {
       analyser: null,
       analyserBuf: null,
       stream: null,
+      remoteTrackId: null,
       muted: this.isPeerMuted(peerId),
       speaking: false,
       remoteSpeaking: false,
       iceQueue: [],
       makingOffer: false,
+      needsRenegotiation: false,
+      pendingTrackAttach: false,
+      renegotiationTimer: null,
+      answerFallbackTimer: null,
+      disconnectTimer: null,
+      lastIceRestartAt: 0,
       lastProximity: {
         distance: 0,
         finalGain: 1,
@@ -642,22 +857,10 @@ export class ProximityVoiceManager {
       }
     };
 
-    const localTrack = this.localStream?.getAudioTracks?.()[0] || null;
-    try {
-      if (typeof pc.addTransceiver === 'function') {
-        link.transceiver = pc.addTransceiver('audio', {
-          direction: 'sendrecv'
-        });
-        link.sender = link.transceiver.sender || null;
-        if (localTrack && link.sender && typeof link.sender.replaceTrack === 'function') {
-          link.sender.replaceTrack(localTrack).catch(() => {});
-        }
-      } else if (localTrack && typeof pc.addTrack === 'function') {
-        link.sender = pc.addTrack(localTrack, this.localStream);
-      }
-    } catch (_err) {
-      // Continua em modo fallback
-    }
+    // IMPORTANTE: nao adicionamos um transceiver "vazio" aqui. Quando este lado responde
+    // uma oferta, o Chrome cria o transceiver negociado com mid e direcao recvonly; a faixa
+    // local precisa ser anexada a ESSE transceiver. Um transceiver criado antes da oferta
+    // fica orfao (mid=null) e o microfone nunca chega ao outro jogador (bug de voz assimetrica).
 
     pc.onicecandidate = (ev) => {
       if (ev?.candidate) {
@@ -669,55 +872,306 @@ export class ProximityVoiceManager {
     };
 
     pc.ontrack = (ev) => {
+      const track = ev?.track;
+      if (!track || track.kind !== 'audio') return;
+      if (link.remoteTrackId === track.id && link.sourceNode) return;
+      link.remoteTrackId = track.id;
       const stream =
         (ev.streams && ev.streams[0]) ||
-        (ev.track && this.win?.MediaStream ? new this.win.MediaStream([ev.track]) : null);
-      if (stream) {
-        this.setupRemoteSpatialAudio(link, stream);
-      }
+        (this.win?.MediaStream ? new this.win.MediaStream([track]) : null);
+      this.log('ontrack', {
+        peerId,
+        trackId: track.id,
+        withStream: Boolean(ev.streams && ev.streams.length)
+      });
+      if (stream) this.setupRemoteSpatialAudio(link, stream);
     };
 
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' && this.network?.id < peerId) {
-        this.initiateOffer(peerId, link, true);
+      const state = pc.connectionState;
+      this.log('pc-state', { peerId, state });
+      if (state === 'connected') {
+        if (link.disconnectTimer) {
+          clearTimeout(link.disconnectTimer);
+          link.disconnectTimer = null;
+        }
+        return;
+      }
+      if (state === 'failed') {
+        this.scheduleIceRestart(peerId, link);
+        return;
+      }
+      if (state === 'disconnected' && !link.disconnectTimer) {
+        link.disconnectTimer = setTimeout(() => {
+          link.disconnectTimer = null;
+          const now = link.pc.connectionState;
+          if (now === 'disconnected' || now === 'failed') this.scheduleIceRestart(peerId, link);
+        }, 4000);
       }
     };
+
+    // Rede de seguranca: se o lado "respondedor" nunca receber a oferta (pacote perdido no
+    // relay), ele mesmo assume a negociacao depois de alguns segundos. O perfect negotiation
+    // abaixo resolve o glare caso os dois lados ofertem ao mesmo tempo.
+    if (this.network?.id && this.network.id > peerId) {
+      link.answerFallbackTimer = setTimeout(() => {
+        link.answerFallbackTimer = null;
+        if (!this.peerLinks.has(peerId)) return;
+        if (link.pc.remoteDescription || link.pc.signalingState !== 'stable') return;
+        this.log('offer-fallback', { peerId });
+        this.initiateOffer(peerId, link).catch(() => {});
+      }, 6000);
+    }
 
     this.peerLinks.set(peerId, link);
     return link;
   }
 
-  async attachTrackToPeerLink(peerId, link, audioTrack) {
-    if (!link || !link.pc || !audioTrack) return;
+  findNegotiatedAudioTransceiver(link) {
+    const txs = link?.pc?.getTransceivers?.() || [];
+    const audio = txs.filter(
+      (tx) =>
+        tx &&
+        !tx.stopped &&
+        tx.mid !== null &&
+        tx.mid !== undefined &&
+        transceiverKind(tx) === 'audio'
+    );
+    if (!audio.length) return null;
+    const active = audio.find(
+      (tx) =>
+        tx.currentDirection === 'sendrecv' ||
+        tx.currentDirection === 'sendonly' ||
+        tx.currentDirection === 'recvonly'
+    );
+    return active || audio[0];
+  }
+
+  async ensureAudioTransceiver(link) {
+    if (!link?.pc) return null;
+    const existing = this.findNegotiatedAudioTransceiver(link);
+    if (existing) {
+      try {
+        existing.direction = 'sendrecv';
+      } catch (_err) {}
+      link.transceiver = existing;
+      link.sender = existing.sender || null;
+      const track = this.getLocalAudioTrack();
+      if (track && existing.sender && typeof existing.sender.replaceTrack === 'function') {
+        await existing.sender.replaceTrack(track).catch((err) => {
+          this.log('replace-track-failed', { peerId: link.peerId, error: String(err?.name || err) });
+        });
+      }
+      return existing;
+    }
+
+    const txs = link.pc.getTransceivers?.() || [];
+    let tx =
+      txs.find(
+        (t) =>
+          t &&
+          !t.stopped &&
+          (t.mid === null || t.mid === undefined) &&
+          transceiverKind(t) === 'audio'
+      ) || null;
+
+    if (!tx && typeof link.pc.addTransceiver === 'function') {
+      const track = this.getLocalAudioTrack();
+      try {
+        tx = track && this.localStream
+          ? link.pc.addTransceiver(track, { direction: 'sendrecv', streams: [this.localStream] })
+          : link.pc.addTransceiver('audio', { direction: 'sendrecv' });
+      } catch (_err) {
+        tx = null;
+      }
+    }
+    if (!tx) return null;
+
     try {
-      if (link.sender && typeof link.sender.replaceTrack === 'function') {
-        await link.sender.replaceTrack(audioTrack);
+      tx.direction = 'sendrecv';
+    } catch (_err) {}
+    const track = this.getLocalAudioTrack();
+    if (track && tx.sender && typeof tx.sender.replaceTrack === 'function') {
+      await tx.sender.replaceTrack(track).catch((err) => {
+        this.log('replace-track-failed', { peerId: link.peerId, error: String(err?.name || err) });
+      });
+    }
+    link.transceiver = tx;
+    link.sender = tx.sender || null;
+    return tx;
+  }
+
+  /**
+   * Lado que responde: adota o transceiver criado pelo setRemoteDescription (mid valido),
+   * aponta o sender local para ele e descarta qualquer transceiver orfao. Sem isso o
+   * respondente responde "recvonly" e nunca transmite - exatamente a falha assimetrica
+   * observada no co-op (um ouve mas nao fala, outro fala mas nao ouve).
+   */
+  async adoptNegotiatedAudioTransceiver(link) {
+    const txs = link?.pc?.getTransceivers?.() || [];
+    const negotiated =
+      txs.find(
+        (tx) =>
+          tx &&
+          !tx.stopped &&
+          tx.mid !== null &&
+          tx.mid !== undefined &&
+          transceiverKind(tx) === 'audio'
+      ) || null;
+    if (!negotiated) return null;
+
+    try {
+      negotiated.direction = 'sendrecv';
+    } catch (_err) {}
+
+    const track = this.getLocalAudioTrack();
+    if (track && negotiated.sender && typeof negotiated.sender.replaceTrack === 'function') {
+      await negotiated.sender.replaceTrack(track).catch((err) => {
+        this.log('replace-track-failed', { peerId: link.peerId, error: String(err?.name || err) });
+      });
+    }
+
+    link.transceiver = negotiated;
+    link.sender = negotiated.sender || null;
+
+    // Transceivers sem mid nunca foram negociados: encerra para nao virarem um 2o m-line mudo.
+    for (const tx of txs) {
+      if (tx === negotiated || !tx || tx.stopped) continue;
+      if ((tx.mid === null || tx.mid === undefined) && transceiverKind(tx) === 'audio') {
+        try {
+          tx.stop();
+        } catch (_err) {}
+      }
+    }
+
+    this.log('tx-adopted', {
+      peerId: link.peerId,
+      mid: negotiated.mid,
+      direction: negotiated.direction,
+      hasTrack: Boolean(negotiated.sender?.track)
+    });
+    return negotiated;
+  }
+
+  refreshNegotiatedTransceiver(link) {
+    const tx = this.findNegotiatedAudioTransceiver(link);
+    if (!tx) return null;
+    link.transceiver = tx;
+    link.sender = tx.sender || null;
+    return tx;
+  }
+
+  scheduleIceRestart(peerId, link) {
+    if (!link?.pc) return;
+    const now = Date.now();
+    if (link.lastIceRestartAt && now - link.lastIceRestartAt < 10000) return;
+    link.lastIceRestartAt = now;
+    const lower = (this.network?.id || '') < peerId;
+    const delay = lower ? 0 : 2200;
+    this.log('ice-restart', { peerId, delay, state: link.pc.connectionState });
+    const run = () => {
+      if (!this.peerLinks.has(peerId)) return;
+      const state = link.pc.connectionState;
+      if (state === 'connected' || state === 'closed') return;
+      this.initiateOffer(peerId, link, true).catch(() => {});
+    };
+    if (delay === 0) run();
+    else setTimeout(run, delay);
+  }
+
+  markNeedsRenegotiation(peerId, link) {
+    if (!link) return;
+    link.needsRenegotiation = true;
+    this.scheduleRenegotiation(peerId, link);
+  }
+
+  scheduleRenegotiation(peerId, link, delay = 350) {
+    if (!link?.needsRenegotiation || link.renegotiationTimer) return;
+    link.renegotiationTimer = setTimeout(() => {
+      link.renegotiationTimer = null;
+      if (!this.peerLinks.has(peerId) || !link.needsRenegotiation) return;
+      if (link.pc.signalingState !== 'stable') {
+        this.scheduleRenegotiation(peerId, link, 700);
         return;
       }
-      if (typeof link.pc.addTrack === 'function' && this.localStream) {
-        link.sender = link.pc.addTrack(audioTrack, this.localStream);
-        await this.initiateOffer(peerId, link);
-      }
-    } catch (_err) {
-      // Ignora caso a conexao ja tenha sido encerrada
+      link.needsRenegotiation = false;
+      this.initiateOffer(peerId, link).catch(() => {});
+    }, delay);
+  }
+
+  async attachTrackToPeerLink(peerId, link, audioTrack) {
+    if (!link?.pc || !audioTrack) return;
+    const tx = this.findNegotiatedAudioTransceiver(link);
+    if (!tx) {
+      // Ainda nao negociado: a proxima oferta ja inclui a faixa via ensureAudioTransceiver.
+      link.pendingTrackAttach = true;
+      this.log('track-pending', { peerId });
+      return;
     }
+
+    try {
+      tx.direction = 'sendrecv';
+    } catch (_err) {}
+    if (tx.sender && typeof tx.sender.replaceTrack === 'function') {
+      await tx.sender.replaceTrack(audioTrack).catch((err) => {
+        this.log('replace-track-failed', { peerId, error: String(err?.name || err) });
+      });
+    }
+    link.transceiver = tx;
+    link.sender = tx.sender || null;
+    link.pendingTrackAttach = false;
+
+    const sending = tx.currentDirection === 'sendrecv' || tx.currentDirection === 'sendonly';
+    const negotiated = Boolean(link.pc.remoteDescription && link.pc.remoteDescription.type);
+    this.log('track-attached', {
+      peerId,
+      mid: tx.mid,
+      currentDirection: tx.currentDirection,
+      sending
+    });
+    // O respondente que respondeu "recvonly" (mic desligado na hora) precisa renegociar
+    // para o outro lado passar a receber a faixa. replaceTrack sozinho nao muda a direcao.
+    if (negotiated && !sending) this.markNeedsRenegotiation(peerId, link);
   }
 
   async initiateOffer(peerId, link, iceRestart = false) {
-    if (!link?.pc || link.makingOffer) return;
+    if (!link?.pc) return false;
+    if (link.makingOffer) {
+      link.needsRenegotiation = true;
+      this.scheduleRenegotiation(peerId, link, 500);
+      return false;
+    }
+    if (link.pc.signalingState !== 'stable') {
+      link.needsRenegotiation = true;
+      this.scheduleRenegotiation(peerId, link, 700);
+      return false;
+    }
+
+    link.makingOffer = true;
     try {
-      link.makingOffer = true;
-      const offer = await link.pc.createOffer(
-        iceRestart ? { iceRestart: true, offerToReceiveAudio: true } : { offerToReceiveAudio: true }
-      );
-      if (link.pc.signalingState !== 'stable') return;
+      this.applyIceConfigToPc(link);
+      await this.ensureAudioTransceiver(link);
+      const offer = await link.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
+      if (link.pc.signalingState !== 'stable') {
+        link.needsRenegotiation = true;
+        this.scheduleRenegotiation(peerId, link, 700);
+        return false;
+      }
       await link.pc.setLocalDescription(offer);
       this.sendSignal(peerId, {
         type: 'offer',
         sdp: link.pc.localDescription
       });
-    } catch (_err) {
-      // Ignorado em reconexoes simultaneas
+      link.needsRenegotiation = false;
+      this.log('offer-sent', {
+        peerId,
+        iceRestart,
+        sdp: sdpSummary(link.pc.localDescription?.sdp)
+      });
+      return true;
+    } catch (err) {
+      this.log('offer-failed', { peerId, error: String(err?.name || err) });
+      return false;
     } finally {
       link.makingOffer = false;
     }
@@ -746,7 +1200,12 @@ export class ProximityVoiceManager {
 
     try {
       if (msg.type === 'hello') {
-        if (myId < fromId) {
+        if (
+          myId < fromId &&
+          !link.makingOffer &&
+          link.pc.signalingState === 'stable' &&
+          !link.pc.localDescription
+        ) {
           await this.initiateOffer(fromId, link);
         }
         return;
@@ -758,14 +1217,23 @@ export class ProximityVoiceManager {
       }
 
       if (msg.type === 'offer' && msg.sdp) {
+        if (link.answerFallbackTimer) {
+          clearTimeout(link.answerFallbackTimer);
+          link.answerFallbackTimer = null;
+        }
         const offerCollision = link.makingOffer || link.pc.signalingState !== 'stable';
         if (offerCollision) {
-          if (!polite) return;
+          if (!polite) {
+            this.log('offer-ignored-impolite', { fromId });
+            return;
+          }
+          this.log('offer-rollback-polite', { fromId });
           if (typeof link.pc.setLocalDescription === 'function') {
             await link.pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
           }
         }
         await link.pc.setRemoteDescription(msg.sdp);
+        const adopted = await this.adoptNegotiatedAudioTransceiver(link);
         await this.flushIceQueue(link);
         const answer = await link.pc.createAnswer();
         await link.pc.setLocalDescription(answer);
@@ -773,13 +1241,22 @@ export class ProximityVoiceManager {
           type: 'answer',
           sdp: link.pc.localDescription
         });
+        this.log('answer-sent', {
+          fromId,
+          adopted: Boolean(adopted),
+          sdp: sdpSummary(link.pc.localDescription?.sdp)
+        });
+        if (link.needsRenegotiation) this.scheduleRenegotiation(fromId, link);
         return;
       }
 
       if (msg.type === 'answer' && msg.sdp) {
         if (link.pc.signalingState === 'have-local-offer') {
           await link.pc.setRemoteDescription(msg.sdp);
+          this.refreshNegotiatedTransceiver(link);
           await this.flushIceQueue(link);
+          this.log('answer-applied', { fromId, sdp: sdpSummary(msg.sdp?.sdp) });
+          if (link.needsRenegotiation) this.scheduleRenegotiation(fromId, link);
         }
         return;
       }
@@ -791,8 +1268,13 @@ export class ProximityVoiceManager {
           link.iceQueue.push(msg.candidate);
         }
       }
-    } catch (_err) {
-      // Protecao resiliente contra pacotes SDP fora de ordem
+    } catch (err) {
+      this.log('signal-failed', {
+        type: msg.type,
+        fromId,
+        error: String(err?.name || err),
+        message: String(err?.message || '')
+      });
     }
   }
 
@@ -808,7 +1290,8 @@ export class ProximityVoiceManager {
     if (!link || !stream) return;
     link.stream = stream;
 
-    // Ponte HTMLAudioElement mutada para garantir bombeamento de frames WebRTC no Chromium/Safari
+    // Ponte HTMLAudioElement: garante audio mesmo se o AudioContext ainda estiver suspenso.
+    // applyOutputRouting() decide entre elemento direto e grafo WebAudio 3D em tempo real.
     const w = this.win;
     if (w && typeof w.Audio === 'function' && w.MediaStream && stream instanceof w.MediaStream) {
       try {
@@ -818,9 +1301,7 @@ export class ProximityVoiceManager {
           link.audioEl.playsInline = true;
         }
         link.audioEl.srcObject = stream;
-        const ctx = this.ensureAudioContext();
-        // Se WebAudio estiver disponivel, silencia a saida direta do elemento HTML e usa apenas o grafo 3D!
-        link.audioEl.muted = Boolean(ctx && typeof ctx.createMediaStreamSource === 'function');
+        link.audioEl.muted = false;
         const playPromise = link.audioEl.play?.();
         if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => {});
       } catch (_err) {
@@ -829,7 +1310,10 @@ export class ProximityVoiceManager {
     }
 
     const ctx = this.ensureAudioContext();
-    if (!ctx || typeof ctx.createMediaStreamSource !== 'function') return;
+    if (!ctx || typeof ctx.createMediaStreamSource !== 'function') {
+      this.applyOutputRouting(link);
+      return;
+    }
 
     try {
       if (link.sourceNode) {
@@ -893,8 +1377,9 @@ export class ProximityVoiceManager {
       link.gainNode = gainNode;
       link.analyser = analyser;
       link.analyserBuf = new Float32Array(analyser.fftSize);
+      this.applyOutputRouting(link);
     } catch (_err) {
-      if (link.audioEl) link.audioEl.muted = false;
+      this.applyOutputRouting(link);
     }
   }
 
@@ -952,6 +1437,20 @@ export class ProximityVoiceManager {
       typeof performance !== 'undefined' && typeof performance.now === 'function'
         ? performance.now()
         : Date.now();
+
+    // Auditoria periodica da captura: Android pode encerrar a faixa ao ir para segundo plano.
+    if (this.micEnabled && nowMs - (this.lastCaptureAuditMs || 0) > 2500) {
+      this.lastCaptureAuditMs = nowMs;
+      const liveTrack = this.getLocalAudioTrack();
+      if (!liveTrack || liveTrack.readyState === 'ended') this.auditLocalCapture('update');
+    }
+
+    // Reavalia a saida (elemento HTML x grafo 3D) e retoma o play() se o SO tiver pausado.
+    this.routingTimer += dt;
+    if (this.routingTimer >= 0.9) {
+      this.routingTimer = 0;
+      this.syncRemoteOutputRouting();
+    }
 
     // 1. Deteccao de atividade de voz local (VAD com histerese anti-picote)
     if (this.isTransmittingAllowed() && this.micAnalyser && this.micAnalyserBuf) {
@@ -1204,6 +1703,13 @@ export class ProximityVoiceManager {
     const link = this.peerLinks.get(peerId);
     if (!link) return;
     this.peerLinks.delete(peerId);
+    for (const timer of [
+      link.renegotiationTimer,
+      link.answerFallbackTimer,
+      link.disconnectTimer
+    ]) {
+      if (timer) clearTimeout(timer);
+    }
     try {
       if (link.sourceNode) link.sourceNode.disconnect();
       if (link.gainNode) link.gainNode.disconnect();
@@ -1217,6 +1723,7 @@ export class ProximityVoiceManager {
     try {
       if (link.pc) link.pc.close();
     } catch (_e) {}
+    this.log('peer-disposed', { peerId });
   }
 
   closeAllPeers() {

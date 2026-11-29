@@ -3,6 +3,7 @@ const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
 const { installRooms } = require('./server/rooms');
+const { buildIceServers, turnConfigured } = require('./server/ice');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -48,8 +49,10 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     stage: 6,
-    version: '1.6.0',
+    version: '1.6.1',
     features: [
+      'coop-voice-answerer-negotiated-transceiver-and-mic-reattach-fix',
+      'server-ice-endpoint-with-optional-turn-static-or-hmac-credentials',
       'webrtc-3d-spatial-proximity-voice-chat-distance-rolloff-and-wall-muffling',
       'mobile-active-touch-reconciler-and-modal-input-self-recovery',
       'menu-and-lobby-1st-person-viewmodel-cleanup',
@@ -83,6 +86,15 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+app.get('/api/ice', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.json({
+    ok: true,
+    iceServers: buildIceServers(),
+    turnConfigured: turnConfigured()
+  });
+});
+
 installRooms(io);
 
 app.get('*', (_req, res) => {
@@ -94,5 +106,5 @@ app.get('*', (_req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[BODYCAM-PS2 v1.6.0] Servidor iniciado sem cache em http://${HOST}:${PORT}`);
+  console.log(`[BODYCAM-PS2 v1.6.1] Servidor iniciado sem cache em http://${HOST}:${PORT}`);
 });

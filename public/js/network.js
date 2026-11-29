@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { ZOMBIE_CLASSES } from './zombies.js?v=1.6.0';
-import { SKINS } from './progression.js?v=1.6.0';
-import { ITEMS, createItemMesh3D } from './items.js?v=1.6.0';
-import { ProximityVoiceManager } from './voice.js?v=1.6.0';
+import { ZOMBIE_CLASSES } from './zombies.js?v=1.6.1';
+import { SKINS } from './progression.js?v=1.6.1';
+import { ITEMS, createItemMesh3D } from './items.js?v=1.6.1';
+import { ProximityVoiceManager } from './voice.js?v=1.6.1';
 
 // Co-op completo replicado via servidor (v1.1.0):
 // Sala ate 8 jogadores, configuracoes de lobby do host, migracao automatica de host, reviver aliados, fogo amigo, placar [Tab] com ping,

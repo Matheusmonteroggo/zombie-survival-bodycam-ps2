@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { CONFIG, t } from './config.js?v=1.6.0';
-import { clamp } from './utils.js?v=1.6.0';
-import { ITEMS, createItemMesh3D } from './items.js?v=1.6.0';
-import { RagdollSystem } from './ragdoll.js?v=1.6.0';
+import { CONFIG, t } from './config.js?v=1.6.1';
+import { clamp } from './utils.js?v=1.6.1';
+import { ITEMS, createItemMesh3D } from './items.js?v=1.6.1';
+import { RagdollSystem } from './ragdoll.js?v=1.6.1';
 
 const FIREARM_ANIM_MAP = {
   pistol_9mm: { fire: 'pistol_fire', reload: 'pistol_reload' },

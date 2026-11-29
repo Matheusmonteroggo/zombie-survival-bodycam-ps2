@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ITEMS, RARITY_TIERS, createItemMesh3D } from './items.js?v=1.6.0';
-import { applyBoxWorldUVs } from './utils.js?v=1.6.0';
+import { ITEMS, RARITY_TIERS, createItemMesh3D } from './items.js?v=1.6.1';
+import { applyBoxWorldUVs } from './utils.js?v=1.6.1';
 
 const LOOT_POOLS = {
   cabin_living: [

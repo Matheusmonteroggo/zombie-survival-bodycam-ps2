@@ -1,20 +1,20 @@
 import * as THREE from 'three';
-import { CONFIG, loadSettings } from './config.js?v=1.6.0';
-import { SeededRNG, createPS2TextureLibrary, CollisionSystem } from './utils.js?v=1.6.0';
-import { ITEMS, applyOperativeSkinToHands } from './items.js?v=1.6.0';
-import { InventorySystem } from './inventory.js?v=1.6.0';
-import { LootManager } from './loot.js?v=1.6.0';
-import { CabinWorld } from './world.js?v=1.6.0';
-import { ForestEnvironment } from './environment.js?v=1.6.0';
-import { PlayerController } from './player.js?v=1.6.0';
-import { ZombieManager } from './zombies.js?v=1.6.0';
-import { CombatSystem } from './combat.js?v=1.6.0';
-import { UIManager } from './ui.js?v=1.6.0';
-import { GameAudio } from './audio.js?v=1.6.0';
-import { BodycamPostFX } from './postfx.js?v=1.6.0';
-import { NetworkManager } from './network.js?v=1.6.0';
-import { DIFFICULTIES, ACHIEVEMENTS, STORY_META, ProgressionSystem } from './progression.js?v=1.6.0';
-import { MobileTouchController } from './mobile.js?v=1.6.0';
+import { CONFIG, loadSettings } from './config.js?v=1.6.1';
+import { SeededRNG, createPS2TextureLibrary, CollisionSystem } from './utils.js?v=1.6.1';
+import { ITEMS, applyOperativeSkinToHands } from './items.js?v=1.6.1';
+import { InventorySystem } from './inventory.js?v=1.6.1';
+import { LootManager } from './loot.js?v=1.6.1';
+import { CabinWorld } from './world.js?v=1.6.1';
+import { ForestEnvironment } from './environment.js?v=1.6.1';
+import { PlayerController } from './player.js?v=1.6.1';
+import { ZombieManager } from './zombies.js?v=1.6.1';
+import { CombatSystem } from './combat.js?v=1.6.1';
+import { UIManager } from './ui.js?v=1.6.1';
+import { GameAudio } from './audio.js?v=1.6.1';
+import { BodycamPostFX } from './postfx.js?v=1.6.1';
+import { NetworkManager } from './network.js?v=1.6.1';
+import { DIFFICULTIES, ACHIEVEMENTS, STORY_META, ProgressionSystem } from './progression.js?v=1.6.1';
+import { MobileTouchController } from './mobile.js?v=1.6.1';
 
 class ZombieSurvivalGame {
   constructor() {

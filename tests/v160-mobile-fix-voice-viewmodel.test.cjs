@@ -355,7 +355,7 @@ test('v1.6.0 Pillar 2: 3D Proximity Voice Chat attenuates by distance, muffles t
     const { THREE, dom, loadMod: lm } = env;
     dom.window.io = () => client(serverUrl, { forceNew: true, reconnection: false });
 
-    // Mock WebRTC + WebAudio + getUserMedia para validar negociação SDP/ICE e grafo espacial 3D
+    // Mock WebRTC + WebAudio + getUserMedia para validar negociacao SDP/ICE e grafo espacial 3D
     class MockRTCPeerConnection {
       constructor() {
         this.signalingState = 'stable';
@@ -364,27 +364,70 @@ test('v1.6.0 Pillar 2: 3D Proximity Voice Chat attenuates by distance, muffles t
         this.remoteDescription = null;
         this.iceAdded = [];
         this.replacedTracks = [];
+        this.transceivers = [];
         this.onicecandidate = null;
         this.ontrack = null;
       }
-      addTransceiver() {
-        return {
+      makeTransceiver(mid, direction, track = null) {
+        const tx = {
+          mid,
+          direction,
+          currentDirection: mid === null ? null : direction,
+          stopped: false,
           sender: {
+            track,
             replaceTrack: async (tr) => {
+              tx.sender.track = tr;
               this.replacedTracks.push(tr);
             }
+          },
+          receiver: { track: { kind: 'audio', id: `remote-${mid || 'pending'}` } },
+          stop() {
+            tx.stopped = true;
           }
         };
+        return tx;
+      }
+      addTransceiver(kindOrTrack, opts = {}) {
+        const track = kindOrTrack && kindOrTrack.kind === 'audio' ? kindOrTrack : null;
+        const tx = this.makeTransceiver(null, opts.direction || 'sendrecv', track);
+        this.transceivers.push(tx);
+        return tx;
+      }
+      getTransceivers() {
+        return this.transceivers;
       }
       async createOffer() {
-        return { type: 'offer', sdp: 'v=0\r\nmock-offer' };
+        const tx = this.transceivers.find((t) => !t.stopped && t.mid === null) || this.transceivers[0];
+        const sending = Boolean(tx && tx.direction !== 'recvonly' && tx.sender.track);
+        return {
+          type: 'offer',
+          sdp:
+            'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' +
+            `a=${sending ? 'sendrecv' : 'recvonly'}` +
+            (sending ? `\r\na=msid:local ${tx.sender.track.id}` : '')
+        };
       }
       async createAnswer() {
-        return { type: 'answer', sdp: 'v=0\r\nmock-answer' };
+        const tx = this.transceivers.find((t) => t.mid === '0') || this.transceivers[0];
+        const sending = Boolean(tx && tx.direction === 'sendrecv' && tx.sender.track);
+        return {
+          type: 'answer',
+          sdp:
+            'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' +
+            `a=${sending ? 'sendrecv' : 'recvonly'}` +
+            (sending ? `\r\na=msid:local ${tx.sender.track.id}` : '')
+        };
       }
       async setLocalDescription(desc) {
         this.localDescription = desc;
-        this.signalingState = desc.type === 'offer' ? 'have-local-offer' : 'stable';
+        if (desc.type === 'offer') {
+          this.signalingState = 'have-local-offer';
+          const tx = this.transceivers.find((t) => t.mid === null);
+          if (tx) tx.mid = '0';
+        } else if (desc.type === 'answer') {
+          this.signalingState = 'stable';
+        }
         if (this.onicecandidate) {
           setTimeout(() => {
             this.onicecandidate?.({
@@ -395,10 +438,49 @@ test('v1.6.0 Pillar 2: 3D Proximity Voice Chat attenuates by distance, muffles t
       }
       async setRemoteDescription(desc) {
         this.remoteDescription = desc;
-        if (desc.type === 'answer') this.signalingState = 'stable';
-        setTimeout(() => {
-          this.ontrack?.({ streams: [{ id: 'remote-voice-stream' }] });
-        }, 5);
+        if (desc.type === 'answer') {
+          this.signalingState = 'stable';
+          const tx = this.transceivers.find((t) => t.mid === '0');
+          if (tx) {
+            const theirs = (String(desc.sdp || '').match(/a=(sendrecv|sendonly|recvonly|inactive)/) ||
+              [])[1] || 'recvonly';
+            // currentDirection reflete o que foi REALMENTE negociado. Usar tx.direction aqui
+            // mascararia o bug: o transceiver pode estar "sendrecv" localmente e mesmo assim
+            // ter enviado uma oferta recvonly (sem faixa), resultando em nada trafegando.
+            const ours =
+              (String(this.localDescription?.sdp || '').match(
+                /a=(sendrecv|sendonly|recvonly|inactive)/
+              ) || [])[1] || tx.direction;
+            const sending =
+              (ours === 'sendrecv' || ours === 'sendonly') &&
+              (theirs === 'sendrecv' || theirs === 'recvonly');
+            const receiving =
+              (ours === 'sendrecv' || ours === 'recvonly') &&
+              (theirs === 'sendrecv' || theirs === 'sendonly');
+            tx.currentDirection = sending
+              ? receiving
+                ? 'sendrecv'
+                : 'sendonly'
+              : receiving
+                ? 'recvonly'
+                : 'inactive';
+          }
+        } else if (desc.type === 'offer') {
+          // Chrome cria um NOVO transceiver quando o m-line remoto e inedito; em uma
+          // RENEGOCIACAO o m-line existente e reutilizado (nada de mid duplicado).
+          const existing = this.transceivers.find((t) => t.mid === '0' && !t.stopped);
+          if (!existing) this.transceivers.push(this.makeTransceiver('0', 'recvonly'));
+          this.signalingState = 'have-remote-offer';
+          setTimeout(() => {
+            this.ontrack?.({ track: { kind: 'audio', id: 'remote-audio-track' }, streams: [{ id: 'remote-voice-stream' }] });
+          }, 5);
+        }
+        if (desc.type === 'answer') {
+          // O ofertante tambem recebe a faixa remota ao aplicar a resposta.
+          setTimeout(() => {
+            this.ontrack?.({ track: { kind: 'audio', id: 'remote-audio-track' }, streams: [{ id: 'remote-voice-stream' }] });
+          }, 5);
+        }
       }
       async addIceCandidate(c) {
         this.iceAdded.push(c);
@@ -461,10 +543,21 @@ test('v1.6.0 Pillar 2: 3D Proximity Voice Chat attenuates by distance, muffles t
 
     dom.window.RTCPeerConnection = MockRTCPeerConnection;
     dom.window.AudioContext = MockAudioContext;
+    const localMicTrack = {
+      id: `local-mic-${name}`,
+      kind: 'audio',
+      enabled: true,
+      readyState: 'live',
+      muted: false,
+      onended: null,
+      stop() {
+        this.readyState = 'ended';
+      }
+    };
     dom.window.navigator.mediaDevices = {
       getUserMedia: async () => ({
-        getAudioTracks: () => [{ enabled: true, stop() {} }],
-        getTracks: () => [{ enabled: true, stop() {} }]
+        getAudioTracks: () => [localMicTrack],
+        getTracks: () => [localMicTrack]
       })
     };
 
@@ -556,6 +649,37 @@ test('v1.6.0 Pillar 2: 3D Proximity Voice Chat attenuates by distance, muffles t
 
   // Ativa microfone no Bravo e inicia partida para testar atenuação 3D em tempo real
   await guest.net.voice.toggleMicrophone();
+
+  // REGRESSAO v1.6.1 (causa da voz assimetrica no co-op com 4 jogadores):
+  // o lado que RESPONDE a oferta nao pode deixar a faixa local num transceiver orfao
+  // (mid=null). Ela precisa ser anexada ao transceiver NEGOCIADO (mid=0) e a direcao
+  // precisa deixar de ser recvonly, sob pena de jamais transmitir.
+  const guestLink = guest.net.voice.peerLinks.get(host.net.id);
+  assert.ok(guestLink, 'link WebRTC do host deve existir no guest');
+  await until(() => {
+    const tx = guestLink.pc.getTransceivers().find((t) => t.mid === '0');
+    return Boolean(tx && tx.sender && tx.sender.track && tx.sender.track.id === 'local-mic-Bravo');
+  }, 'microfone do guest anexado ao transceiver NEGOCIADO', 8000);
+  const guestTx = guestLink.pc.getTransceivers().find((t) => t.mid === '0');
+  assert.equal(
+    guestLink.sender,
+    guestTx.sender,
+    'link.sender deve apontar para o sender do transceiver negociado'
+  );
+  await until(() => {
+    const tx = guestLink.pc.getTransceivers().find((t) => t.mid === '0');
+    return tx && (tx.currentDirection === 'sendonly' || tx.currentDirection === 'sendrecv');
+  }, 'direcao negociada permite enviar (renegocia apos ligar o microfone)', 8000);
+  assert.equal(
+    guestLink.pc.getTransceivers().filter((t) => t.mid === null && !t.stopped).length,
+    0,
+    'nada de transceivers orfaos (mid null) segurando a faixa local'
+  );
+  assert.ok(
+    /a=sendrecv/.test(guestLink.pc.localDescription?.sdp || ''),
+    'renegociacao deve declarar sendrecv'
+  );
+
   host.net.el.ready.click();
   guest.net.el.ready.click();
   await until(() => host.net.room.players.every((p) => p.ready), 'both ready');

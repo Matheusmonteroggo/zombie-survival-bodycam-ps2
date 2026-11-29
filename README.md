@@ -1,4 +1,4 @@
-# NOITE NA MATA — BODYCAM SURVIVAL HORROR (PS2 EDITION) `v1.6.0`
+# NOITE NA MATA — BODYCAM SURVIVAL HORROR (PS2 EDITION) `v1.6.1`
 
 Jogo 3D de terror e sobrevivência em primeira pessoa para navegador (**WebGL / Three.js + Física Ragdoll Cannon-es + Co-op Online Socket.IO**), combinando **estética low-poly de PlayStation 2** (texturas pixeladas procedurais `nearest-neighbor`, neblina densa, scanlines CRT) com **imersão claustrofóbica de câmera corporal (Bodycam AXON)** (distorção fisheye barrel, aberração cromática, ruído VHS, glitch de impacto e Visão Noturna Infravermelha `[N]`).
 
@@ -6,7 +6,7 @@ Jogo 3D de terror e sobrevivência em primeira pessoa para navegador (**WebGL / 
 
 ## Sumário
 
-1. [Destaques da Edição Completa `v1.6.0` (100% GDD + Co-op Total)](#1-destaques-da-edição-completa-v160-100-gdd--co-op-total)
+1. [Destaques da Edição Completa `v1.6.1` (100% GDD + Co-op Total)](#1-destaques-da-edição-completa-v161-100-gdd--co-op-total)
 2. [Como Instalar e Rodar Localmente](#2-como-instalar-e-rodar-localmente)
 3. [Como Fazer Deploy (Produção / Nuvem)](#3-como-fazer-deploy-produção--nuvem)
 4. [Controles do Jogo](#4-controles-do-jogo)
@@ -16,8 +16,13 @@ Jogo 3D de terror e sobrevivência em primeira pessoa para navegador (**WebGL / 
 
 ---
 
-## 1. Destaques da Edição Completa `v1.6.0` (100% GDD + Co-op Total)
+## 1. Destaques da Edição Completa `v1.6.1` (100% GDD + Co-op Total)
 
+- **Correção do Chat de Voz no Co-op (`v1.6.1`) — voz assimétrica entre PC e Android:**
+  - O lado que **respondia** a oferta WebRTC prendia o microfone em um transceiver órfão (`mid: null`) e respondia `recvonly`: ele ouvia, mas nunca transmitia. Agora a faixa local é anexada ao transceiver **negociado** e a resposta sai `sendrecv`; se o microfone for ligado depois da conexão, uma renegociação automática libera o envio.
+  - Reconexão ICE simétrica com backoff, `rollback` no perfect negotiation e fallback de oferta quando o pacote de sinalização se perde.
+  - Saída de áudio com fallback para o elemento HTML quando o `AudioContext` está suspenso (comum no Android após segundo plano) e re-roteamento periódico.
+  - Servidor expõe `GET /api/ice` com STUN padrão e TURN opcional (credenciais estáticas ou HMAC temporárias), essencial para redes móveis atrás de CGNAT.
 - **Voz 3D por Proximidade no Co-op (`v1.6.0`):**
   - Chat de voz WebRTC com atenuação por distância, abafamento através de paredes/porão e relay de sinalização + estado de fala pelo servidor.
   - Botão **🎙 ATIVAR VOZ 3D** no lobby; escuta posicional funciona mesmo com o microfone bloqueado.
@@ -91,6 +96,31 @@ O projeto é um servidor Node.js único (`server.js`) que serve tanto os arquivo
    - **Start Command:** `npm start`
    - **Variáveis de Ambiente (opcionais):** `PORT=3000`, `HOST=0.0.0.0`
 3. Ative **WebSockets** (habilitado por padrão no Render, Railway e Fly.io) para suporte ao modo Cooperativo.
+
+### TURN opcional para voz em redes móveis (CGNAT)
+
+O chat de voz funciona só com STUN quando os jogadores conseguem conexão direta. Em redes móveis com CGNAT (comum no 4G/5G), configure um servidor TURN no deploy — o cliente busca `GET /api/ice` automaticamente:
+
+| Variável | Efeito |
+| --- | --- |
+| `TURN_URLS` | Lista separada por vírgula, ex. `turn:turn.seudominio.com:3478,turns:turn.seudominio.com:5349` |
+| `TURN_USERNAME` + `TURN_CREDENTIAL` | Credenciais estáticas do TURN |
+| `TURN_SECRET` | Alternativa recomendada: gera usuário/senha temporários HMAC-SHA1 (coturn com `use-auth-secret`) |
+| `TURN_TTL` | Validade das credenciais temporárias em segundos (padrão `86400`) |
+
+Sem `TURN_URLS` (ou sem credenciais válidas), o endpoint retorna apenas STUN e nada quebra. Exemplo de resposta:
+
+```json
+{
+  "ok": true,
+  "iceServers": [
+    { "urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+    { "urls": ["turn:turn.seudominio.com:3478"], "username": "1767225600:noite-na-mata", "credential": "..." }
+  ],
+  "turnConfigured": true
+}
+```
+
 
 ### VPS Linux com PM2 + Nginx
 ```bash
@@ -186,7 +216,7 @@ Para gerar (requer JDK 17+ e Android SDK `build-tools;35.0.0`; não precisa de G
 powershell -ExecutionPolicy Bypass -File android\build-apk.ps1
 ```
 
-O APK assinado sai em `android/dist/NoiteNaMata-1.6.0.apk`. Instalação, requisitos e backup do keystore: [`android/README.md`](android/README.md).
+O APK assinado sai em `android/dist/NoiteNaMata-1.6.1.apk`. Instalação, requisitos e backup do keystore: [`android/README.md`](android/README.md).
 
 ---
 

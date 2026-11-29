@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp } from './utils.js?v=1.6.0';
+import { clamp } from './utils.js?v=1.6.1';
 
 export const ELEVENLABS_AUDIO_MANIFEST = {
   // 6 Camadas Contínuas de Ambiência (Seamless Loops)
@@ -422,7 +422,7 @@ export class GameAudio {
         const idx = cursor++;
         const [key, url] = entries[idx];
         try {
-          const res = await fetch(`${url}?v=1.6.0`);
+          const res = await fetch(`${url}?v=1.6.1`);
           if (!res.ok) continue;
           const arr = await res.arrayBuffer();
           if (!arr || arr.byteLength < 256) continue;
@@ -629,7 +629,7 @@ export class GameAudio {
       // Se ainda estiver baixando o .mp3 na abertura, busca sob demanda e toca assim que decodificar!
       const url = ELEVENLABS_AUDIO_MANIFEST[voiceKey];
       if (url && typeof fetch === 'function' && typeof this.ctx.decodeAudioData === 'function') {
-        fetch(`${url}?v=1.6.0`)
+        fetch(`${url}?v=1.6.1`)
           .then((r) => (r.ok ? r.arrayBuffer() : null))
           .then((ab) => (ab ? this.ctx.decodeAudioData(ab.slice(0)) : null))
           .then((decoded) => {

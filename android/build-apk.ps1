@@ -10,7 +10,7 @@
 param(
     [string]$SdkRoot = "",
     [string]$JdkHome = "",
-    [string]$Version = "1.6.0",
+    [string]$Version = "1.6.1",
     [int]$VersionCode = 160
 )
 

@@ -1,6 +1,6 @@
-import { clamp } from './utils.js?v=1.6.0';
-import { ITEMS } from './items.js?v=1.6.0';
-import { saveSettings } from './config.js?v=1.6.0';
+import { clamp } from './utils.js?v=1.6.1';
+import { ITEMS } from './items.js?v=1.6.1';
+import { saveSettings } from './config.js?v=1.6.1';
 
 export const MOBILE_HUD_STORAGE_KEY = 'bodycam_ps2_mobile_hud_v1';
 
