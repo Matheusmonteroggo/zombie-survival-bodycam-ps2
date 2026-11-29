@@ -172,9 +172,13 @@ zombie-survival/
 
 A pasta `desktop/` contém o cliente Electron que abre o deploy do Render em tela cheia, com splash, menu próprio e tela de erro offline. Para buildar: `cd desktop && npm install && npm run dist` (no Windows, gera instalador NSIS e versão portable).
 
+O shell libera **microfone** apenas para o host do jogo (voz 3D do co-op); câmera e outros recursos continuam bloqueados. No Windows, o microfone também precisa estar liberado em **Configurações → Privacidade → Microfone → Permitir que aplicativos da área de trabalho acessem o microfone**.
+
 ### Android (APK)
 
 A pasta `android/` contém um shell **WebView** nativo que carrega o mesmo deploy do Render. O APK **não empacota o jogo**: ele abre o site no celular em paisagem e tela cheia, então qualquer update publicada no Render chega sem precisar rebuildar o APK.
+
+O APK declara `RECORD_AUDIO` e pede a permissão em runtime na primeira vez que você toca em **🎙 ATIVAR VOZ 3D**. Se negar, é possível tentar de novo ou liberar nas configurações do app; a escuta 3D continua funcionando sem o microfone.
 
 Para gerar (requer JDK 17+ e Android SDK `build-tools;35.0.0`; não precisa de Gradle nem Android Studio):
 
@@ -182,7 +186,7 @@ Para gerar (requer JDK 17+ e Android SDK `build-tools;35.0.0`; não precisa de G
 powershell -ExecutionPolicy Bypass -File android\build-apk.ps1
 ```
 
-O APK assinado sai em `android/dist/NoiteNaMata-1.5.3.apk`. Instalação, requisitos e backup do keystore: [`android/README.md`](android/README.md).
+O APK assinado sai em `android/dist/NoiteNaMata-1.6.0.apk`. Instalação, requisitos e backup do keystore: [`android/README.md`](android/README.md).
 
 ---
 

@@ -12,4 +12,8 @@
     <string name="exit_message">Deseja realmente sair? O progresso da partida atual não é salvo.</string>
     <string name="exit_confirm">Sair</string>
     <string name="exit_cancel">Continuar jogando</string>
+    <string name="mic_permission_title">Microfone bloqueado</string>
+    <string name="mic_permission_message">Para falar no chat de voz 3D, permita o microfone nas configurações do app. A escuta 3D dos aliados continua funcionando sem o microfone.</string>
+    <string name="mic_permission_open_settings">Abrir configurações</string>
+    <string name="mic_permission_cancel">Agora não</string>
 </resources>

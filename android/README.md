@@ -10,6 +10,7 @@ sem precisar gerar um APK novo.
 - Carrega `https://zombie-survival-bodycam-ps2.onrender.com/` em tela cheia imersiva.
 - Trava em paisagem (`sensorLandscape`) e mantém a tela ligada.
 - Habilita WebGL, `localStorage`, áudio sem gesto e WebSocket (Socket.IO).
+- Libera o **microfone** para o chat de voz 3D do co-op (permissão pedida na primeira vez que você toca em **🎙 ATIVAR VOZ 3D**).
 - Tela de loading própria com aviso de "servidor acordando" (Render free).
 - Tela de erro com botão **TENTAR NOVAMENTE** para falhas de rede e 502/503.
 - Botão voltar: sai da página ou abre o diálogo "Sair do jogo".
@@ -36,7 +37,7 @@ powershell -ExecutionPolicy Bypass -File android\build-apk.ps1
 Saída:
 
 ```text
-android\dist\NoiteNaMata-1.5.3.apk
+android\dist\NoiteNaMata-1.6.0.apk
 ```
 
 O script compila recursos (`aapt2`), Java (`javac`), converte para DEX (`d8`),
@@ -62,6 +63,21 @@ Os dois ficam fora do Git. **Faça backup dessa pasta.** Para instalar uma
 atualização por cima da versão anterior, o APK precisa ser assinado com a mesma
 chave; se perder o keystore, será preciso desinstalar o app antes de instalar o
 novo.
+
+## Microfone (chat de voz 3D)
+
+O chat de voz usa `getUserMedia` dentro do WebView. Para funcionar:
+
+1. O app declara `RECORD_AUDIO` no manifesto e pede a permissão em runtime na
+   primeira vez que o jogo chama o microfone.
+2. O `WebChromeClient` concede apenas `RESOURCE_AUDIO_CAPTURE` para origens
+   `*.onrender.com`; câmera e outros recursos continuam negados.
+3. Se você negar o pedido, o botão **🎙 ATIVAR VOZ 3D** pode ser tocado de novo.
+   Se marcar "não perguntar novamente", o app mostra um atalho para as
+   configurações de permissões.
+
+A escuta 3D dos aliados funciona mesmo sem o microfone; só a sua transmissão
+fica desativada.
 
 ## Atualizar o jogo
 

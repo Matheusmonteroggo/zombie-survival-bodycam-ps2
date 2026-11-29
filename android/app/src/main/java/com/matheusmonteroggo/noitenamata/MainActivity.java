@@ -1,10 +1,12 @@
 package com.matheusmonteroggo.noitenamata;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
@@ -12,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
@@ -30,6 +33,9 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Cliente Android do Noite na Mata.
  *
@@ -42,8 +48,9 @@ public class MainActivity extends Activity {
     private static final String TAG = "NoiteNaMata";
     private static final String GAME_URL = "https://zombie-survival-bodycam-ps2.onrender.com/";
     private static final String GAME_HOST = "zombie-survival-bodycam-ps2.onrender.com";
-    private static final String APP_VERSION = "1.5.3";
+    private static final String APP_VERSION = "1.6.0";
     private static final long SLOW_HINT_DELAY_MS = 12000L;
+    private static final int AUDIO_PERMISSION_REQUEST = 4101;
 
     private FrameLayout root;
     private WebView webView;
@@ -53,6 +60,8 @@ public class MainActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
     private boolean pageHadError = false;
+    private final List<PermissionRequest> pendingAudioRequests = new ArrayList<>();
+    private boolean audioPermissionRequestInFlight = false;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -185,6 +194,95 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * O WebView so entrega o microfone se o app conceder o PermissionRequest
+     * e tambem tiver a permissao RECORD_AUDIO aprovada pelo usuario.
+     * Camera e outros recursos continuam sempre negados.
+     */
+    private void handlePermissionRequest(PermissionRequest request) {
+        Uri origin = request.getOrigin();
+        if (origin == null || !isGameUrl(origin)) {
+            request.deny();
+            return;
+        }
+
+        boolean wantsAudio = false;
+        for (String resource : request.getResources()) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
+                wantsAudio = true;
+                break;
+            }
+        }
+        if (!wantsAudio) {
+            request.deny();
+            return;
+        }
+
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            request.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE });
+            return;
+        }
+
+        pendingAudioRequests.add(request);
+        requestAudioPermission();
+    }
+
+    private void requestAudioPermission() {
+        if (audioPermissionRequestInFlight) return;
+        audioPermissionRequestInFlight = true;
+        requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, AUDIO_PERMISSION_REQUEST);
+    }
+
+    private void showMicrophoneSettingsDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.mic_permission_title)
+                .setMessage(R.string.mic_permission_message)
+                .setPositiveButton(R.string.mic_permission_open_settings,
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface dialog, int which) {
+                                Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", getPackageName(), null));
+                                try {
+                                    startActivity(intent);
+                                } catch (ActivityNotFoundException error) {
+                                    Log.w(TAG, "Nao foi possivel abrir as configuracoes do app", error);
+                                }
+                            }
+                        })
+                .setNegativeButton(R.string.mic_permission_cancel, null)
+                .show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode != AUDIO_PERMISSION_REQUEST) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+            return;
+        }
+
+        audioPermissionRequestInFlight = false;
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+
+        List<PermissionRequest> pending = new ArrayList<>(pendingAudioRequests);
+        pendingAudioRequests.clear();
+        for (PermissionRequest request : pending) {
+            if (granted) {
+                request.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE });
+            } else {
+                request.deny();
+            }
+        }
+
+        // Se o usuario marcou "nao perguntar novamente", o Android nao mostra
+        // mais o dialogo; oferece o atalho para as configuracoes do app.
+        if (!granted && !pending.isEmpty()
+                && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+            showMicrophoneSettingsDialog();
+        }
+    }
+
     private void enterImmersive() {
         View decor = getWindow().getDecorView();
         decor.setSystemUiVisibility(
@@ -231,6 +329,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        for (PermissionRequest request : pendingAudioRequests) {
+            try {
+                request.deny();
+            } catch (RuntimeException ignored) {
+                // Requisicao ja finalizada pelo WebView.
+            }
+        }
+        pendingAudioRequests.clear();
         if (webView != null) {
             webView.loadUrl("about:blank");
             webView.stopLoading();
@@ -344,8 +450,13 @@ public class MainActivity extends Activity {
         }
 
         @Override
-        public void onPermissionRequest(PermissionRequest request) {
-            request.deny();
+        public void onPermissionRequest(final PermissionRequest request) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    handlePermissionRequest(request);
+                }
+            });
         }
 
         @Override

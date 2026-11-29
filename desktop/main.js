@@ -72,6 +72,28 @@ function quitSmoke(data) {
   app.quit();
 }
 
+function isGameUrl(rawUrl) {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.hostname === GAME_HOST || parsed.hostname.endsWith('.onrender.com');
+  } catch {
+    return false;
+  }
+}
+
+function allowsMediaPermission(requestingUrl, details) {
+  if (!isGameUrl(requestingUrl)) return false;
+
+  const mediaTypes = Array.isArray(details?.mediaTypes) ? details.mediaTypes : null;
+  if (mediaTypes && mediaTypes.length > 0) {
+    // Voz 3D precisa apenas de audio; camera continua bloqueada.
+    return mediaTypes.includes('audio') && !mediaTypes.includes('video');
+  }
+
+  return details?.mediaType !== 'video';
+}
+
 function comboOf(input) {
   const parts = [];
   if (input.control || input.meta) parts.push('Ctrl');
@@ -312,6 +334,37 @@ async function runSmokeChecks() {
     info = { evalError: String(error) };
   }
 
+  const micTestEnabled = process.env.ZS_MIC_TEST === '1';
+  let mic = { supported: false, permission: 'unknown', capture: 'skipped' };
+  try {
+    mic = await wc.executeJavaScript(`(async () => {
+      const out = {
+        supported: Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
+        permission: 'unknown',
+        capture: 'skipped'
+      };
+      try {
+        const status = await navigator.permissions.query({ name: 'microphone' });
+        out.permission = status.state;
+      } catch (error) {
+        out.permission = 'query-failed:' + error.name;
+      }
+      if (out.supported && ${micTestEnabled ? 'true' : 'false'}) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          out.capture = 'ok';
+          out.audioTracks = stream.getAudioTracks().length;
+          stream.getTracks().forEach((track) => track.stop());
+        } catch (error) {
+          out.capture = error.name + ': ' + error.message;
+        }
+      }
+      return out;
+    })()`);
+  } catch (error) {
+    mic = { supported: false, permission: 'eval-error', capture: String(error) };
+  }
+
   const blockedBefore = blockedKeys.length;
 
   const send = (keyCode, modifiers = []) => {
@@ -331,6 +384,7 @@ async function runSmokeChecks() {
   quitSmoke({
     ok: alive && blockedNow >= blockedBefore + 3,
     ...info,
+    mic,
     windowAlive: alive,
     blockedBefore,
     blockedAfter: blockedNow,
@@ -423,11 +477,19 @@ function registerIpcHandlers() {
 }
 
 function configureSession(gameSession) {
-  gameSession.setPermissionRequestHandler((_wc, permission, callback) => {
+  gameSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    if (permission === 'media') {
+      callback(allowsMediaPermission(webContents?.getURL?.(), details));
+      return;
+    }
     callback(ALLOWED_PERMISSIONS.has(permission));
   });
 
-  gameSession.setPermissionCheckHandler((_wc, permission) => {
+  gameSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+    if (permission === 'media') {
+      const origin = requestingOrigin || details?.requestingUrl || webContents?.getURL?.();
+      return allowsMediaPermission(origin, details);
+    }
     return ALLOWED_PERMISSIONS.has(permission);
   });
 
